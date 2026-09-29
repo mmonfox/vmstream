@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-v="{{v}}">
+<head>
+<meta charset="utf-8">
+<title>vmstream host</title>
+<link rel="stylesheet" href="/v{{v}}/css/host.css">
+</head>
+<body>
+<div class="page">
+  <div class="view" id="view">
+    <iframe id="stage" title="Stream view"></iframe>
+    <div class="grab" id="grab" tabindex="0" aria-label="Mouse and keyboard go to the VM you hold; a click takes it"></div>
+  </div>
+  <section class="console" aria-label="Host console">
+    <div class="c-row">
+      <div class="seg" role="group" aria-label="Host acts on"><span class="seg-l">VM</span><button type="button" data-t="1" aria-pressed="true">1</button><button type="button" data-t="2" aria-pressed="false">2</button><button type="button" data-t="3" aria-pressed="false">3</button><button type="button" data-t="4" aria-pressed="false">4</button></div>
+      <form class="c-in" id="hostForm"><input id="hostIn" autocomplete="off" spellcheck="false" placeholder="Any chat command, as host: !k enter, !os xp, !revert 2m" aria-label="Command, run as host"><button type="submit" id="hRun">Run</button></form>
+    </div>
+    <div class="c-row">
+      <button type="button" id="hTake" aria-pressed="false">Take control</button>
+      <button type="button" id="hRestart">Restart</button>
+      <button type="button" id="hReset">Reset</button>
+      <span class="c-grp"><select id="hAge" aria-label="How far back"><option value="1m">1 min</option><option value="2m">2 min</option><option value="3m">3 min</option><option value="5m">5 min</option><option value="10m">10 min</option><option value="base">base</option></select><button type="button" id="hRevert">Revert</button></span>
+      <span class="c-grp"><select id="hOsPick" aria-label="System"></select><button type="button" id="hOs">Switch OS</button></span>
+      <button type="button" id="hPause" aria-pressed="false">Pause chat input</button>
+      <button type="button" id="hCinema" aria-pressed="false">Cinema</button>
+      <button type="button" id="hBrb" aria-pressed="false">Be right back</button>
+    </div>
+    <div class="c-row c-flags"><b>Reports and strikes</b><ul id="hList"></ul></div>
+    <p class="c-off" id="cOff" hidden>Not connected to the stage server</p>
+  </section>
+</div>
+<script type="module" src="/v{{v}}/js/host.js"></script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+{
+  "label": "Minecraft",
+  "short": "Minecraft",
+  "word": "minecraft",
+  "aliases": [
+    "minecraft",
+    "mc"
+  ],
+  "icon": "pickaxe",
+  "kind": "game",
+  "order": 90,
+  "about": "Survival, played by chat words: !walk 2, !mine log.",
+  "vm": {
+    "machine": "q35",
+    "memoryMb": 4096,
+    "cpus": 4,
+    "memoryMax": "6G",
+    "cpuQuota": "600%",
+    "pointer": "ps2",
+    "bootCentred": true,
+    "pointerWarps": true,
+    "lan": true,
+    "lanPerSlot": true,
+    "gpu": true,
+    "setsClock": false,
+    "blackGuard": false,
+    "feed": true,
+    "helper": true,
+    "playState": true,
+    "extra": [
+      "-global",
+      "VGA.xres=1024",
+      "-global",
+      "VGA.yres=768"
+    ]
+  },
+  "notes": [
+    "Drawn on the host's GPU (virgl): chat can't run programs in it. Its undo points, bookmarks and hibernations are world saves.",
+    "Black while it loads, for most of a minute: no black-screen guard.",
+    "Only for a stream whose owner has signed in, on the setup page, with a Microsoft account that owns Minecraft: Java Edition; checked again at every start and every day (setup/minecraft.js)."
+  ],
+  "image": {
+    "build": [
+      [
+        "nix-build",
+        "images/minecraft",
+        "-o",
+        "$DATA/minecraft/image"
+      ],
+      [
+        "qemu-img",
+        "convert",
+        "-O",
+        "qcow2",
+        "$DATA/minecraft/image/nixos.qcow2",
+        "$DATA/minecraft/base.qcow2"
+      ]
+    ]
+  },
+  "family": "other",
+  "game": {
+    "commandsOnly": true
+  },
+  "requires": "minecraft-account"
+}

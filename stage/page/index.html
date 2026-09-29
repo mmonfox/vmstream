@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>vmstream</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0c0f; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; z-index: 0; }
+  iframe.front { z-index: 1; }
+</style>
+</head>
+<body>
+<script>
+  const extra = new URLSearchParams(location.search);
+  extra.delete('v');
+  extra.set('shell', '1');
+  const vertical = extra.get('page') === 'vertical';
+  extra.delete('page');
+  if (extra.get('audio') === '1') import('/v{{v}}/js/obsaudio.js').then((m) => m.playGuests()).catch((e) => console.error('audio', e));
+  extra.delete('audio');
+  let front = null;
+  let next = null;
+  const SWAPS_PER_RELOAD = 8;
+  let swaps = 0;
+  function reloadInto(v) {
+    const q = new URLSearchParams(location.search);
+    q.set('v', v);
+    location.replace(`${location.pathname}?${q}`);
+  }
+  function load(v) {
+    if (front && ++swaps >= SWAPS_PER_RELOAD) return reloadInto(v);
+    if (next) next.remove();
+    const f = document.createElement('iframe');
+    f.src = vertical ? `/v${encodeURIComponent(v)}/vertical.html?v=${encodeURIComponent(v)}&${extra}` : `/app.html?v=${encodeURIComponent(v)}&${extra}`;
+    f.title = 'stage';
+    document.body.appendChild(f);
+    next = f;
+    f.giveUp = setTimeout(() => { if (next === f) { f.remove(); next = null; } }, 15000);
+    if (!front) { front = f; f.className = 'front'; next = null; clearTimeout(f.giveUp); }
+  }
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin) return;
+    const m = e.data || {};
+    if (m.t === 'swap' && (e.source === front?.contentWindow || e.source === next?.contentWindow)) load(m.v);
+    if (m.t === 'reload' && e.source === front?.contentWindow) reloadInto(m.v || '{{v}}');
+    if (m.t === 'ready' && next && e.source === next.contentWindow) {
+      clearTimeout(next.giveUp);
+      const old = front;
+      front = next;
+      next = null;
+      front.className = 'front';
+      requestAnimationFrame(() => requestAnimationFrame(() => old?.remove()));
+    }
+  });
+  load('{{v}}');
+</script>
+</body>
+</html>

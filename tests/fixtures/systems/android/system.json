@@ -1,0 +1,12 @@
+{
+  "label": "Android",
+  "word": "android",
+  "family": "android",
+  "version": "9",
+  "arch": "x86_64",
+  "order": 60,
+  "vm": {
+    "helper": true,
+    "helperTimeoutMs": 10000
+  }
+}

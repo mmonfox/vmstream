@@ -1,0 +1,779 @@
+#!/usr/bin/env node
+import { spawnSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, chmodSync } from 'node:fs';
+import { randomBytes, createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { createInterface } from 'node:readline';
+import { Writable } from 'node:stream';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const RUN = join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`, 'vmstream');
+const INFO = join(RUN, 'core.json');
+const OUTPUTS = join(ROOT, 'config', 'outputs.js');
+const KEYS = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'vmstream', 'keys');
+const DRY = join(RUN, 'dryrun');
+const UNITS = { core: 'vmstream-core', out: 'vmstream-out', sink: 'vmstream-sink', apps: 'vmstream-apps', states: 'vmstream-states' };
+const SINK_OFFSET = 100;
+const DRY_KEY = 'watch';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const say = (s = '') => process.stdout.write(`${s}\n`);
+const fail = (s) => { process.stderr.write(`vmstream: ${s}\n`); process.exit(1); };
+
+function sh(cmd, args, { quiet = true } = {}) {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
+  return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };
+}
+const which = (tool) => sh('sh', ['-c', `command -v ${tool}`]).out || null;
+const unitProp = (unit, prop) => sh('systemctl', ['--user', 'show', '-p', prop, '--value', unit]).out;
+const isActive = (unit) => ['active', 'activating', 'reloading'].includes(unitProp(unit, 'ActiveState'));
+
+async function outputs() {
+  return (await import(`${pathToFileURL(OUTPUTS).href}?v=${Date.now()}`)).default;
+}
+
+function readInfo() {
+  try { return JSON.parse(readFileSync(INFO, 'utf8')); } catch { return null; }
+}
+
+async function outStatus() {
+  const { fetchStatus } = await import(pathToFileURL(join(ROOT, 'out', 'status.js')).href);
+  return fetchStatus(join(RUN, 'out', 'status.sock')).catch(() => null);
+}
+
+async function statesStatus() {
+  const { StatesClient } = await import(pathToFileURL(join(ROOT, 'states', 'client.js')).href);
+  const { statesPaths } = await import(pathToFileURL(join(ROOT, 'states', 'launch.js')).href);
+  const c = new StatesClient(statesPaths().socket);
+  try { return await c.stats(); } catch { return null; } finally { c.close(); }
+}
+
+function keyState(name) {
+  const file = join(KEYS, name);
+  let st;
+  try { st = statSync(file); } catch { return `missing: paste the key into ${file} and chmod 600 it`; }
+  if (!st.isFile() || st.size === 0) return `${file} is empty`;
+  if (st.mode & 0o077) return `${file} is readable by others: chmod 600 ${file}`;
+  return null;
+}
+
+function checkTools({ foreground = false } = {}) {
+  const out = outputMode() === 'direct' ? ['ffmpeg', 'mediamtx', 'chromium', 'sway', 'wf-recorder'] : [];
+  const need = ['qemu-img', 'qemu-system-x86_64', 'bwrap', 'socat', 'pasta', 'nft', ...out, ...(foreground ? [] : ['systemd-run'])];
+  const missing = need.filter((t) => !which(t));
+  if (missing.length) fail(`${missing.join(', ')} not on PATH. Run this inside nix-shell in ${ROOT}`);
+  if (!foreground && !sh('systemctl', ['--user', 'show', '-p', 'Version']).ok) fail('no systemd user manager (systemctl --user): `bin/vmstream run` runs it all in the foreground instead');
+}
+
+function unitEnv(extra = {}) {
+  const env = {
+    PATH: process.env.PATH, HOME: process.env.HOME ?? homedir(), LANG: process.env.LANG ?? 'C.UTF-8',
+    XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`,
+    ...(process.env.VMSTREAM_DATA && { VMSTREAM_DATA: process.env.VMSTREAM_DATA }),
+    ...extra,
+  };
+  return Object.entries(env).flatMap(([k, v]) => [`--setenv=${k}=${v}`]);
+}
+
+function startUnit(unit, argv, env = {}, description = unit, props = []) {
+  sh('systemctl', ['--user', 'reset-failed', unit]);
+  const r = sh('systemd-run', [
+    '--user', '--quiet', '--unit', unit, '--description', description, `--working-directory=${ROOT}`,
+    '-p', 'Restart=on-failure', '-p', 'RestartSec=3', '-p', 'TimeoutStopSec=120', ...props.flatMap((p) => ['-p', p]),
+    ...unitEnv(env), '--', ...argv,
+  ]);
+  if (!r.ok) fail(`couldn't start ${unit}: ${r.err}`);
+}
+
+function stageUrlOf(cfg) {
+  const u = new URL(cfg.stage.url);
+  if (u.hostname !== '127.0.0.1' || !u.port) fail(`config/outputs.js stage.url must be http://127.0.0.1:<port>/, not ${cfg.stage.url}`);
+  return u;
+}
+
+function imagesPresent() {
+  const data = process.env.VMSTREAM_DATA ?? join(ROOT, 'data');
+  return readdirSync(data, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(data, d.name, 'system.json')) && existsSync(join(data, d.name, 'base.qcow2'))).map((d) => d.name);
+}
+
+async function runForeground() {
+  checkTools({ foreground: true });
+  process.env.VMSTREAM_LAUNCHER ??= 'spawn';
+  const kids = [];
+  const child = (name, argv, env = {}) => {
+    const c = spawn(argv[0], argv.slice(1), { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const tag = (b) => { for (const l of String(b).split('\n').filter(Boolean)) console.log(`[${name}] ${l}`); };
+    c.stdout.on('data', tag);
+    c.stderr.on('data', tag);
+    c.on('exit', (code, sig) => { console.log(`[${name}] ended (${code ?? sig})`); if (!stopping) { stopping = true; stopAll().then(() => process.exit(1)); } });
+    kids.push({ name, c });
+    return c;
+  };
+  let stopping = false;
+  const stopAll = async () => {
+    for (const k of [...kids].reverse()) {
+      if (k.c.exitCode !== null) continue;
+      k.c.kill('SIGTERM');
+      await Promise.race([new Promise((r) => k.c.once('exit', r)), new Promise((r) => setTimeout(r, 150_000))]);
+    }
+  };
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (stopping) return; stopping = true; say('stopping: the guests hibernate'); stopAll().then(() => process.exit(0)); });
+  const cfg = await outputs();
+  const stage = stageUrlOf(cfg);
+  child('apps', [process.execPath, join(ROOT, 'share', 'launch.js')]);
+  child('states', [process.execPath, join(ROOT, 'states', 'launch.js')]);
+  const core = child('core', [process.execPath, join(ROOT, 'core', 'main.js')], { VMSTREAM_STAGE_PORT: stage.port });
+  const info = await waitForCore(120_000, core);
+  if (outputMode() === 'direct') child('out', [process.execPath, join(ROOT, 'out', 'index.js')]);
+  say();
+  say(`setup          ${info.host.replace('/host?', '/setup?')}`);
+  say(`stage          ${info.stage}`);
+  if (outputMode() === 'obs') say(`OBS            a Browser source: ${info.stage.replace(/\/$/, '')}/?audio=1, 1920x1080, "Control audio via OBS" on`);
+  say();
+  await new Promise(() => {});
+}
+
+async function waitForCore(timeoutMs = 120_000, child = null) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const pid = child ? child.pid : Number(unitProp(UNITS.core, 'MainPID'));
+    const info = readInfo();
+    if (info && pid && info.pid === pid) return info;
+    if (child ? child.exitCode !== null : ['failed', 'inactive'].includes(unitProp(UNITS.core, 'ActiveState'))) break;
+    await sleep(300);
+  }
+  if (child) fail('core didn\'t come up: its lines are above');
+  const why = sh('journalctl', ['--user', '-u', UNITS.core, '-n', '15', '--no-pager', '-o', 'cat']).out;
+  fail(`core didn't come up. Its last lines:\n${why}`);
+}
+
+async function prepareDryRun(cfg) {
+  const { mediamtxConfig } = await import(pathToFileURL(join(ROOT, 'out', 'relay.js')).href);
+  const relay = { rtsp: 8554, rtmp: 1935, hls: 8888, webrtc: 8889, webrtcUdp: 8189, api: 9997, ...(cfg.relay ?? {}) };
+  const sink = Object.fromEntries(Object.entries(relay).map(([k, v]) => [k, v + SINK_OFFSET]));
+  mkdirSync(DRY, { recursive: true, mode: 0o700 });
+  const yml = join(DRY, 'sink.yml');
+  writeFileSync(yml, mediamtxConfig(sink, { token: randomBytes(16).toString('hex'), rtmp: true, extraPublish: ['~^dryrun/'] }), { mode: 0o600 });
+  const dry = { ...cfg, destinations: { dryrun: { enabled: true, profile: 'main', url: `rtmp://127.0.0.1:${sink.rtmp}/dryrun`, key: 'dryrun' } } };
+  const file = join(DRY, 'outputs.js');
+  writeFileSync(file, `// Written by bin/vmstream dry-run from config/outputs.js: the one destination is a local\n// mediamtx, never a platform. Edits here are lost at the next dry run.\nexport default ${JSON.stringify(dry, null, 2)};\n`, { mode: 0o600 });
+  const keys = join(DRY, 'config', 'vmstream', 'keys');
+  mkdirSync(keys, { recursive: true, mode: 0o700 });
+  writeFileSync(join(keys, 'dryrun'), `${DRY_KEY}\n`, { mode: 0o600 });
+  chmodSync(join(keys, 'dryrun'), 0o600);
+  return { sink, yml, file, configHome: join(DRY, 'config') };
+}
+
+async function start({ dry = false, fake = null }) {
+  checkTools();
+  if (isActive(UNITS.core) || isActive(UNITS.out)) {
+    say('vmstream is already running. `bin/vmstream stop` first to start it another way.');
+    return status();
+  }
+  const cfg = await outputs();
+  const stage = stageUrlOf(cfg);
+  const images = imagesPresent();
+  if (dry && !fake && !images.length) fake = true;
+  if (!images.length && !fake) say('No guest images yet (data/<os>/base.qcow2). The stage runs empty; guests appear as their images are built.');
+  if (fake) say('Fake guests: small test screens stand in for the VMs.');
+
+  if (!fake && !isActive(UNITS.apps)) {
+    startUnit(UNITS.apps, [process.execPath, join(ROOT, 'share', 'launch.js')], {}, 'vmstream apps share',
+      ['MemoryMax=512M', 'CPUQuota=100%', 'TasksMax=64']);
+  }
+
+  if (!fake) startStates();
+
+  startCore(stage.port, fake);
+  const info = await waitForCore();
+
+  const obs = !dry && outputMode() === 'obs';
+  let dryInfo = null;
+  if (obs) {
+  } else if (dry) {
+    dryInfo = await prepareDryRun(cfg);
+    startUnit(UNITS.sink, [which('mediamtx'), dryInfo.yml], {}, 'vmstream dry run: local stand-in platform');
+    startUnit(UNITS.out, [process.execPath, join(ROOT, 'out', 'index.js'), '--config', dryInfo.file], { XDG_CONFIG_HOME: dryInfo.configHome }, 'vmstream out (dry run)');
+  } else {
+    startUnit(UNITS.out, [process.execPath, join(ROOT, 'out', 'index.js')], {}, 'vmstream out');
+  }
+
+  say();
+  say(`setup          ${info.host.replace('/host?', '/setup?')}`);
+  say(`stage          ${info.stage}`);
+  say(`host console   ${info.host}`);
+  if (obs) say(`OBS            a Browser source: ${info.stage.replace(/\/$/, '')}/?audio=1, 1920x1080, "Control audio via OBS" on`);
+  else say(`preview        http://127.0.0.1:${cfg.relay?.webrtc ?? 8889}/main   (what the renderer makes, before any destination)`);
+  if (dry) {
+    say(`dry run        http://127.0.0.1:${dryInfo.sink.webrtc}/dryrun/${DRY_KEY}   (what arrives at the stand-in platform)`);
+    say(`               http://127.0.0.1:${dryInfo.sink.hls}/dryrun/${DRY_KEY}/index.m3u8`);
+  }
+  say(`guests         ${info.systems.length ? info.systems.join(', ') : 'none yet'}${info.fake ? ' (fake)' : ''}`);
+  if (!dry && !obs) {
+    const on = Object.entries(cfg.destinations ?? {}).filter(([, d]) => d.enabled).map(([n]) => n);
+    say(`live           ${on.length ? on.join(', ') : 'nothing yet: `bin/vmstream live youtube on`'}`);
+    for (const n of on) { const k = keyState(cfg.destinations[n].key); if (k) say(`               ${n}: key ${k}`); }
+  }
+  const chat = (await import(pathToFileURL(join(ROOT, 'config', 'chat.js')).href)).default;
+  const yt = chat.youtube?.channel || chat.youtube?.videoId;
+  const tw = chat.twitch?.enabled && chat.twitch?.channel;
+  const reads = [yt && `YouTube ${yt}`, tw && `Twitch #${tw} (${existsSync(join(KEYS, 'twitch-oauth.json')) ? 'with' : 'no'} time-outs)`].filter(Boolean);
+  say(`chat           ${reads.length ? reads.join(', ') : 'none'}`);
+  if (!yt && !tw) say('               no chat yet: set your channel on the setup page');
+  if (tw && !existsSync(join(KEYS, 'twitch-oauth.json'))) say('               Twitch time-outs need a moderator token: `bin/vmstream twitch-auth`, see the README');
+  say();
+  say('`bin/vmstream status` shows how it runs, `bin/vmstream logs -f` follows the logs.');
+}
+
+function outputMode() {
+  try {
+    const f = process.env.VMSTREAM_SETTINGS ?? join(process.env.VMSTREAM_DATA ?? join(ROOT, 'data'), 'settings.json');
+    return JSON.parse(readFileSync(f, 'utf8')).output?.mode === 'direct' ? 'direct' : 'obs';
+  } catch { return 'obs'; }
+}
+
+function startCore(port, fake = null) {
+  startUnit(UNITS.core, [process.execPath, join(ROOT, 'core', 'main.js'), ...(fake ? ['--fake-guests'] : [])],
+    { VMSTREAM_STAGE_PORT: port }, 'vmstream core: chat, bot, VMs and stage');
+}
+
+async function restartCore() {
+  if (!isActive(UNITS.core)) fail('core isn\'t running: `bin/vmstream start`');
+  const stage = stageUrlOf(await outputs());
+  const t0 = Date.now();
+  sh('systemctl', ['--user', 'kill', '-s', 'USR2', UNITS.core]);
+  while (isActive(UNITS.core) || unitProp(UNITS.core, 'ActiveState') === 'deactivating') {
+    if (Date.now() - t0 > 60_000) fail('core didn\'t stop within a minute');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  startCore(stage.port);
+  const info = await waitForCore();
+  say(`core is back in ${((Date.now() - t0) / 1000).toFixed(1)} s, with VM1 ${info.vms[1] ?? '-'} and VM2 ${info.vms[2] ?? '-'}`);
+  say(`host console   ${info.host}`);
+}
+
+function startStates() {
+  if (isActive(UNITS.states)) return;
+  startUnit(UNITS.states, [process.execPath, join(ROOT, 'states', 'launch.js')], {}, 'vmstream state store: snapshots in RAM',
+    ['MemoryMax=24G', 'Nice=5', 'CPUQuota=800%', 'TasksMax=64', 'KillMode=mixed', 'TimeoutStopSec=150']);
+}
+
+function restartStates() {
+  if (isActive(UNITS.states)) {
+    sh('systemctl', ['--user', 'stop', UNITS.states]);
+    sh('systemctl', ['--user', 'reset-failed', UNITS.states]);
+  }
+  startStates();
+}
+
+async function stop() {
+  const units = [UNITS.out, UNITS.sink, UNITS.core, UNITS.apps, UNITS.states];
+  for (const u of units) {
+    if (unitProp(u, 'LoadState') === 'not-found') continue;
+    sh('systemctl', ['--user', 'stop', u]);
+    sh('systemctl', ['--user', 'reset-failed', u]);
+  }
+  say('stopped. The VMs were hibernated and resume at the next start.');
+}
+
+async function status() {
+  const pad = (s, n = 18) => `${String(s).padEnd(n - 1)} `;
+  for (const [name, unit] of Object.entries(UNITS)) {
+    const st = unitProp(unit, 'ActiveState');
+    if ((name === 'sink' || name === 'apps' || name === 'states') && (st === 'inactive' || !st)) continue;
+    const since = unitProp(unit, 'ActiveEnterTimestamp');
+    say(`${pad(unit)}${st || 'inactive'}${st === 'active' && since ? ` since ${since}` : ''}${unitProp(unit, 'NRestarts') > 0 ? `, ${unitProp(unit, 'NRestarts')} restarts` : ''}`);
+  }
+  const info = isActive(UNITS.core) ? readInfo() : null;
+  if (info) {
+    say(`${pad('stage')}${info.stage}`);
+    say(`${pad('setup')}${info.host.replace('/host?', '/setup?')}`);
+    say(`${pad('host console')}${info.host}`);
+    say(`${pad('guests')}VM1 ${info.vms[1] ?? '-'} · VM2 ${info.vms[2] ?? '-'}   images: ${info.systems.join(', ') || 'none'}${info.fake ? ' (fake)' : ''}`);
+  }
+  if (isActive(UNITS.states)) {
+    const st = await statesStatus();
+    if (st) say(`${pad('snapshots')}${st.states} in RAM, ${(st.raw / 1e9).toFixed(1)} GB of state files kept in ${(st.bytes / 1e9).toFixed(2)} GB`);
+  }
+  const s = isActive(UNITS.out) ? await outStatus() : null;
+  if (s) {
+    const r = s.renderer;
+    say(`${pad('renderer')}${r.ready ? 'ready' : 'starting'}${r.pageOk ? ', page ok' : ', page not loaded'}`);
+    if (s.configError) say(`${pad('outputs.js')}refused: ${s.configError}`);
+    for (const [n, p] of Object.entries(s.profiles)) {
+      if (p.state === 'off') continue;
+      say(`${pad(`profile ${n}`)}${p.state}${p.kbps ? ` ${(p.kbps / 1000).toFixed(1)} Mbps` : ''}${p.fps ? ` ${p.fps} fps` : ''}`);
+    }
+    for (const [n, d] of Object.entries(s.destinations)) {
+      const rate = d.kbps ? ` ${(d.kbps / 1000).toFixed(1)} Mbps` : '';
+      say(`${pad(n)}${d.up ? 'UP' : 'down'} (${d.state})${rate}${d.dropped ? `, ${d.dropped} dropped` : ''}${d.lastError && !d.up && d.state !== 'off' ? ` · ${d.lastError}` : ''}`);
+    }
+    const a = s.audio;
+    if (a) say(`${pad('sound')}${a.source}${'reading' in a ? (a.reading ? ', reading core\'s mix' : ', silence: no mix to read yet') : ''}${a.underruns ? `, ${a.underruns} gaps` : ''}`);
+    const pv = s.profiles.main?.preview;
+    if (pv) say(`${pad('preview')}${pv.webrtc}`);
+  } else if (isActive(UNITS.out)) {
+    say(`${pad('out')}starting (no status yet)`);
+  }
+}
+
+function logs(args) {
+  const which = args.find((a) => UNITS[a]);
+  const units = which ? [UNITS[which]] : Object.values(UNITS);
+  const rest = args.filter((a) => !UNITS[a]);
+  const r = spawnSync('journalctl', ['--user', ...units.flatMap((u) => ['-u', u]), '--no-pager', ...(rest.length ? rest : ['-n', '100'])], { stdio: 'inherit' });
+  process.exit(r.status ?? 0);
+}
+
+async function live(name, onOff) {
+  if (!['youtube', 'twitch'].includes(name) || !['on', 'off'].includes(onOff)) fail('usage: bin/vmstream live youtube|twitch on|off');
+  const cfg = await outputs();
+  const d = cfg.destinations?.[name];
+  if (!d) fail(`config/outputs.js has no destination ${name}`);
+  const on = onOff === 'on';
+  if (on) {
+    const k = keyState(d.key);
+    if (k) fail(`not going live: the ${name} key is ${k}`);
+  }
+  const text = readFileSync(OUTPUTS, 'utf8');
+  const re = new RegExp(`(\\n\\s*${name}:\\s*\\{[^}]*?enabled:\\s*)(true|false)`);
+  if (!re.test(text)) fail(`couldn't find ${name}'s enabled in config/outputs.js; set it by hand`);
+  writeFileSync(OUTPUTS, text.replace(re, `$1${on}`));
+  say(`${name}: ${on ? 'on' : 'off'} in config/outputs.js`);
+  if (isActive(UNITS.sink)) return say('The dry run is on and never streams to a platform: `bin/vmstream stop`, then `bin/vmstream start`.');
+  if (!isActive(UNITS.out)) return say('vmstream isn\'t running: `bin/vmstream start`.');
+  for (let i = 0; i < 40; i++) {
+    await sleep(500);
+    const s = await outStatus();
+    const st = s?.destinations?.[name];
+    if (!on && (!st || st.state === 'off')) return say(`${name} is off.`);
+    if (on && st?.up) return say(`${name} is live, ${st.kbps ? `${(st.kbps / 1000).toFixed(1)} Mbps` : 'starting'}.`);
+    if (on && st?.state === 'no-key') return fail(`${name}: ${st.lastError}`);
+  }
+  say(`${name}: not confirmed yet; \`bin/vmstream status\` shows how it goes.`);
+}
+
+async function reach(host, port, timeoutMs = 3000) {
+  const { connect } = await import('node:net');
+  const t = Date.now();
+  return new Promise((resolve) => {
+    const s = connect({ host, port });
+    const done = (r) => { clearTimeout(timer); s.destroy(); resolve(r); };
+    const timer = setTimeout(() => done({ error: `no answer in ${timeoutMs / 1000} s` }), timeoutMs);
+    s.once('connect', () => done({ ms: Date.now() - t }));
+    s.once('error', (e) => done({ error: e.code ?? e.message }));
+  });
+}
+
+async function preflight(args) {
+  const cfg = await outputs();
+  const names = args.length ? args : Object.keys(cfg.destinations ?? {});
+  let bad = 0;
+  const line = (state, what, text) => {
+    if (state === 'no') bad++;
+    say(`${state.padEnd(5)}${what.padEnd(15)}${text}`);
+  };
+  const chat = (await import(`${pathToFileURL(join(ROOT, 'config', 'chat.js')).href}?v=${Date.now()}`)).default;
+  const coreLog = () => sh('journalctl', ['--user', '-u', UNITS.core, '--no-pager', '-o', 'cat', '-n', '2000']).out.split('\n');
+
+  for (const n of names) {
+    const d = cfg.destinations?.[n];
+    if (!d) { line('no', n, `config/outputs.js has no destination ${n}`); continue; }
+    say(`${n}`);
+    const k = keyState(d.key);
+    line(k ? 'no' : 'ok', '  key', k ?? `${join(KEYS, d.key)}, private`);
+    let u = null;
+    try { u = new URL(d.url); } catch { line('no', '  ingest', `bad url ${d.url}`); }
+    if (u) {
+      const port = Number(u.port) || (u.protocol === 'rtmps:' ? 443 : 1935);
+      const r = await reach(u.hostname, port);
+      line(r.error ? 'no' : 'ok', '  ingest', `${u.hostname}:${port} ${r.error ? `unreachable: ${r.error}` : `reachable, ${r.ms} ms`}`);
+    }
+    const p = cfg.profiles?.[d.profile];
+    if (!p) line('no', '  profile', `no profile ${d.profile}`);
+    else line('ok', '  profile', `${d.profile}: ${p.width}x${p.height} ${p.fps} fps, ${p.bitrate}, keyframe ${p.keyframeS} s`);
+    if (n === 'youtube') {
+      const yt = chat.youtube?.channel || chat.youtube?.videoId;
+      line(yt ? 'ok' : 'no', '  chat', yt ? `YouTube ${yt}` : 'config/chat.js youtube.channel is empty');
+      line(existsSync(join(KEYS, 'youtube-oauth.json')) ? 'ok' : 'warn', '  time-outs', existsSync(join(KEYS, 'youtube-oauth.json')) ? 'moderator token saved' : 'no youtube-oauth.json: chat is read, time-outs are skipped');
+    }
+    if (n === 'twitch') {
+      const on = chat.twitch?.enabled && chat.twitch?.channel;
+      const seen = on && isActive(UNITS.core) ? coreLog().filter((l) => l.includes('chat twitch')).at(-1) : null;
+      line(on ? (seen && !/live/.test(seen) ? 'warn' : 'ok') : 'no', '  chat', on ? `Twitch #${chat.twitch.channel}${seen ? ` · last: ${seen.replace(/^.*chat twitch:?\s*/, '')}` : ''}` : 'config/chat.js twitch is off');
+      const tok = existsSync(join(KEYS, 'twitch-oauth.json'));
+      line(tok ? 'ok' : 'warn', '  time-outs', tok ? 'moderator token saved' : (chat.twitch?.clientId ? 'no token: `bin/vmstream twitch-auth`' : 'no clientId in config/chat.js, then `bin/vmstream twitch-auth`'));
+    }
+    if (d.enabled) line('warn', '  enabled', 'already on in config/outputs.js');
+  }
+
+  say('running');
+  const coreUp = isActive(UNITS.core), outUp = isActive(UNITS.out), dry = isActive(UNITS.sink);
+  const info = coreUp ? readInfo() : null;
+  line(coreUp && info ? 'ok' : 'no', '  core', coreUp ? (info ? `stage ${info.stage}` : 'starting') : 'not running: `bin/vmstream start`');
+  if (info) {
+    line(info.fake ? 'no' : 'ok', '  images', `${info.systems.join(', ') || 'none'}${info.fake ? ' (fake guests)' : ''}`);
+    line(info.vms[1] ? 'ok' : 'no', '  VM1', info.vms[1] ?? 'nothing running');
+  }
+  line(dry ? 'warn' : (outUp ? 'ok' : 'no'), '  out', dry ? 'a dry run: `bin/vmstream stop`, then `bin/vmstream start` before going live' : (outUp ? 'running' : 'not running'));
+  const s = outUp ? await outStatus() : null;
+  if (s) {
+    line(s.renderer?.ready && s.renderer?.pageOk ? 'ok' : 'no', '  renderer', s.renderer?.ready ? (s.renderer.pageOk ? 'page ok' : 'page not loaded') : 'starting');
+    if (s.configError) line('no', '  outputs.js', `refused: ${s.configError}`);
+    const main = s.profiles?.main, want = cfg.profiles?.main;
+    if (main && want) {
+      const fpsOk = main.fps >= want.fps * 0.95;
+      const kbpsWant = parseFloat(want.bitrate) * (/M$/i.test(want.bitrate) ? 1000 : 1);
+      const rateOk = main.kbps >= kbpsWant * 0.7;
+      line(main.state === 'live' && fpsOk && rateOk ? 'ok' : 'no', '  encoder', `main ${main.state}, ${main.fps ?? 0} fps, ${((main.kbps ?? 0) / 1000).toFixed(1)} Mbps`);
+    }
+    const a = s.audio;
+    if (a) line(a.source === 'silence' ? 'warn' : (('reading' in a && !a.reading) ? 'warn' : 'ok'), '  sound', `${a.source}${'reading' in a ? (a.reading ? ', reading the guests\' mix' : ', no mix yet') : ''}`);
+  }
+  say();
+  if (bad) say(`${bad} to fix before going live. Nothing was sent anywhere.`);
+  else if (dry) say('Ready apart from the dry run. Nothing was sent anywhere. To go live: `bin/vmstream stop`, `bin/vmstream start`, then `bin/vmstream live <name> on`.');
+  else say('Ready. Nothing was sent anywhere; `bin/vmstream live <name> on` goes live.');
+  process.exit(bad ? 1 : 0);
+}
+
+async function twitchModules() {
+  const tw = await import(pathToFileURL(join(ROOT, 'ingest', 'twitch.js')).href);
+  const { readKeyFile, writeKeyFile } = await import(pathToFileURL(join(ROOT, 'ingest', 'keys.js')).href);
+  const { fetchHttp } = await import(pathToFileURL(join(ROOT, 'ingest', 'net.js')).href);
+  const chat = (await import(`${pathToFileURL(join(ROOT, 'config', 'chat.js')).href}?v=${Date.now()}`)).default;
+  return { tw, readKeyFile, writeKeyFile, fetchHttp, chat };
+}
+const BROADCASTER_KEY = 'twitch-broadcaster.json';
+
+async function twitchAuth(args) {
+  const { tw, readKeyFile, writeKeyFile, fetchHttp, chat } = await twitchModules();
+  const broadcaster = args.includes('--broadcaster');
+  const file = broadcaster ? BROADCASTER_KEY : 'twitch-oauth.json';
+  const again = `bin/vmstream twitch-auth${broadcaster ? ' --broadcaster' : ''}`;
+  const channel = chat.twitch?.channel;
+  const describe = (k, v) => `${v?.login ?? k.login ?? '?'}, scopes ${(v?.scopes ?? k.scope ?? []).join(' ') || 'none'}, expires ${new Date(k.expires_at).toLocaleString()}`;
+  if (args.includes('--check') || args.includes('--refresh')) {
+    let key = await readKeyFile(file, KEYS).catch((e) => fail(e.message));
+    if (!key) fail(`no keys/${file} yet: run ${again}`);
+    if (args.includes('--refresh') || Date.now() > (key.expires_at ?? 0) - 60_000) {
+      key = await tw.refreshTwitch(key, fetchHttp).catch((e) => fail(`${e.message}; run ${again}`));
+      await writeKeyFile(file, key, KEYS);
+      say('refreshed and saved');
+    }
+    const v = await tw.validateTwitch(key.access_token, fetchHttp).catch((e) => fail(`Twitch refused the token: ${e.message}`));
+    say(`token ok: ${describe(key, v)}`);
+    if (broadcaster) {
+      try { tw.checkBroadcasterKey({ ...key, login: v.login, scope: v.scopes ?? [] }, channel); } catch (e) { fail(e.message); }
+    } else if (!(v.scopes ?? []).includes(tw.MOD_SCOPE)) say(`but it lacks ${tw.MOD_SCOPE}: run ${again} again`);
+    return;
+  }
+  if (broadcaster && !channel) fail('set twitch.channel in config/chat.js first');
+  const key = await tw.deviceAuth({
+    clientId: chat.twitch?.clientId, http: fetchHttp,
+    scopes: broadcaster ? tw.BROADCASTER_SCOPES : [tw.MOD_SCOPE],
+    onCode: ({ uri, code, expiresIn }) => {
+      say(`Open ${uri}`);
+      if (broadcaster) {
+        say(`log in as ${channel} itself (the broadcaster), check the code is ${code}, and approve.`);
+        say('It asks to manage the title, category, tags, moderators, AutoMod, bans and chat messages; never the stream key.');
+      } else say(`log in as a moderator of #${channel} (or its broadcaster), check the code is ${code}, and approve.`);
+      say(`Waiting up to ${Math.round(expiresIn / 60)} minutes...`);
+    },
+  }).catch((e) => fail(e.message));
+  if (broadcaster) {
+    try { tw.checkBroadcasterKey(key, channel); } catch (e) { fail(`${e.message}. Nothing was saved.`); }
+  }
+  await writeKeyFile(file, key, KEYS);
+  say(`saved ${join(KEYS, file)} (0600): ${describe(key)}`);
+  if (broadcaster) {
+    say('`bin/vmstream twitch info` uses it; this script refreshes it as it goes.');
+    return;
+  }
+  say(`${key.login} must be a moderator of #${channel}, or its broadcaster, for time-outs to work.`);
+  if (isActive(UNITS.core)) say('core reads it at start: `bin/vmstream stop`, then start again.');
+}
+
+const YT_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
+
+function ask(question, { hidden = false } = {}) {
+  let muted = false;
+  const out = new Writable({ write(chunk, enc, cb) { if (!muted) process.stdout.write(chunk); cb(); } });
+  const rl = createInterface({ input: process.stdin, output: out, terminal: process.stdin.isTTY });
+  const answer = new Promise((resolve) => {
+    rl.question(question, (line) => { rl.close(); if (hidden) process.stdout.write('\n'); resolve(line); });
+    muted = hidden;
+  });
+  return { answer, close: () => rl.close() };
+}
+
+async function youtubeAuth(args) {
+  const { youtubeToken } = await import(pathToFileURL(join(ROOT, 'ingest', 'youtube.js')).href);
+  const { readKeyFile, writeKeyFile } = await import(pathToFileURL(join(ROOT, 'ingest', 'keys.js')).href);
+  const { fetchHttp } = await import(pathToFileURL(join(ROOT, 'ingest', 'net.js')).href);
+  const channelOf = async (token) => {
+    const r = await fetchHttp({ url: 'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true', headers: { Authorization: `Bearer ${token}` } });
+    if (r.status !== 200) throw new Error(`YouTube answered ${r.status}`);
+    const c = JSON.parse(r.text).items?.[0];
+    if (!c) throw new Error('that Google account has no YouTube channel');
+    return c.snippet?.title ?? c.id;
+  };
+  if (args.includes('--check')) {
+    const key = await readKeyFile('youtube-oauth.json', KEYS).catch((e) => fail(e.message));
+    if (!key) fail('no keys/youtube-oauth.json yet: run bin/vmstream youtube-auth');
+    const token = await youtubeToken(key, fetchHttp)().catch((e) => fail(`${e.message}; run bin/vmstream youtube-auth`));
+    say(`token ok: the channel ${await channelOf(token).catch((e) => fail(e.message))}`);
+    return;
+  }
+  const fileAt = args.indexOf('--client');
+  if (fileAt >= 0) return youtubeDeviceAuth(args[fileAt + 1], { writeKeyFile, fetchHttp, channelOf });
+  if (!process.stdin.isTTY) fail('run it in a terminal: it asks for the client ID and secret');
+  const clientId = (await ask('OAuth client ID: ').answer).trim();
+  const clientSecret = (await ask('OAuth client secret (not shown): ', { hidden: true }).answer).trim();
+  if (!/\.apps\.googleusercontent\.com$/.test(clientId) || !clientSecret) fail("that isn't an OAuth client's ID and secret: the ID ends in .apps.googleusercontent.com");
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const state = randomBytes(16).toString('hex');
+  const server = createServer();
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const redirect = `http://127.0.0.1:${server.address().port}/`;
+  const url = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
+    client_id: clientId, redirect_uri: redirect, response_type: 'code', scope: YT_SCOPE,
+    access_type: 'offline', prompt: 'consent', code_challenge: challenge, code_challenge_method: 'S256', state,
+  })}`;
+  say('Open this, log in as the channel (the Google account that owns it) and approve:');
+  say('');
+  say(url);
+  say('');
+  const codeOf = (address) => {
+    const q = new URL(String(address).trim(), redirect).searchParams;
+    if (q.get('error')) throw new Error(`Google said ${q.get('error')}`);
+    if (q.get('state') !== state || !q.get('code')) throw new Error("that isn't the address this login came back to");
+    return q.get('code');
+  };
+  const pasted = ask('On another device? Paste the address its last page tried to open: ');
+  const code = await new Promise((resolve, reject) => {
+    server.on('request', (req, res) => {
+      try {
+        const c = codeOf(req.url);
+        res.end('Done. Back to the terminal.');
+        pasted.close();
+        say('');
+        resolve(c);
+      } catch (e) { res.end(e.message); }
+    });
+    pasted.answer.then((line) => { try { resolve(codeOf(line)); } catch (e) { reject(e); } });
+  }).catch((e) => fail(`${e.message}. Nothing was saved.`)).finally(() => server.close());
+  const r = await fetchHttp({
+    method: 'POST', url: 'https://oauth2.googleapis.com/token', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }).toString(),
+  }).catch((e) => fail(e.message));
+  let j = {};
+  try { j = JSON.parse(r.text); } catch { }
+  if (r.status !== 200 || !j.access_token) fail(`Google refused it (${r.status} ${j.error ?? ''}${j.error_description ? `: ${j.error_description}` : ''}). Nothing was saved.`);
+  if (!j.refresh_token) fail('Google sent no refresh token, so it would stop working within the hour. Remove this app at myaccount.google.com/permissions and run it again. Nothing was saved.');
+  const channel = await channelOf(j.access_token).catch((e) => fail(`${e.message}. Nothing was saved.`));
+  const key = { access_token: j.access_token, expires_at: Date.now() + (j.expires_in ?? 3600) * 1000, refresh_token: j.refresh_token, client_id: clientId, client_secret: clientSecret, scope: j.scope };
+  await writeKeyFile('youtube-oauth.json', key, KEYS);
+  say(`saved ${join(KEYS, 'youtube-oauth.json')} (0600): the channel ${channel}`);
+  if (isActive(UNITS.core)) say('core reads it at start: bin/vmstream restart-core');
+}
+
+async function youtubeDeviceAuth(file, { writeKeyFile, fetchHttp, channelOf }) {
+  if (!file) fail('usage: bin/vmstream youtube-auth --client <client.json>');
+  let c;
+  try {
+    const j = JSON.parse(readFileSync(file, 'utf8'));
+    c = j.installed ?? j.web ?? j;
+  } catch { fail(`can't read ${file} as the client's JSON`); }
+  if (!/\.apps\.googleusercontent\.com$/.test(c?.client_id ?? '') || !c?.client_secret) fail(`${file} has no OAuth client ID and secret`);
+  const form = (o) => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() });
+  const parse = (r) => { try { return JSON.parse(r.text); } catch { return {}; } };
+  const scope = 'https://www.googleapis.com/auth/youtube';
+  const d = parse(await fetchHttp({ url: 'https://oauth2.googleapis.com/device/code', ...form({ client_id: c.client_id, scope }) }).catch((e) => fail(e.message)));
+  if (!d.device_code) fail(`Google refused the client (${d.error ?? 'no code'}): it must be a "TVs and Limited Input devices" client`);
+  say(`Open ${d.verification_url ?? 'https://www.google.com/device'}, enter ${d.user_code}, log in as the channel and approve.`);
+  say(`Waiting up to ${Math.round((d.expires_in ?? 1800) / 60)} minutes...`);
+  let wait = (d.interval ?? 5) * 1000;
+  const end = Date.now() + (d.expires_in ?? 1800) * 1000;
+  while (Date.now() < end) {
+    await new Promise((r) => setTimeout(r, wait));
+    const t = parse(await fetchHttp({ url: 'https://oauth2.googleapis.com/token', ...form({ client_id: c.client_id, client_secret: c.client_secret, device_code: d.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }) }).catch(() => ({ text: '{}' })));
+    if (t.error === 'authorization_pending') continue;
+    if (t.error === 'slow_down') { wait += 5000; continue; }
+    if (t.error) fail(`Google said ${t.error}. Nothing was saved.`);
+    if (!t.access_token) continue;
+    if (!t.refresh_token) fail('Google sent no refresh token. Remove the app at myaccount.google.com/permissions and run it again. Nothing was saved.');
+    const channel = await channelOf(t.access_token).catch((e) => fail(`${e.message}. Nothing was saved.`));
+    await writeKeyFile('youtube-oauth.json', { access_token: t.access_token, expires_at: Date.now() + (t.expires_in ?? 3600) * 1000, refresh_token: t.refresh_token, client_id: c.client_id, client_secret: c.client_secret, scope: t.scope }, KEYS);
+    say(`saved ${join(KEYS, 'youtube-oauth.json')} (0600): the channel ${channel}`);
+    if (isActive(UNITS.core)) say('core reads it at start: bin/vmstream restart-core');
+    return;
+  }
+  fail('the code ran out before it was approved. Nothing was saved.');
+}
+
+const TWITCH_USAGE = 'usage: bin/vmstream twitch info | title <text> | category <name> | tags [<tag>... | --clear] | mods | mod add|remove <login> | automod [0-4] | timeout <login> <secs> [reason] | unban <login>';
+
+async function twitch(args) {
+  const [sub, ...rest] = args;
+  if (!sub) fail(TWITCH_USAGE);
+  const { tw, readKeyFile, writeKeyFile, fetchHttp, chat } = await twitchModules();
+  const channel = chat.twitch?.channel;
+  const key = await readKeyFile(BROADCASTER_KEY, KEYS).catch((e) => fail(e.message));
+  if (!key) fail(`no keys/${BROADCASTER_KEY} yet: run bin/vmstream twitch-auth --broadcaster, see docs/DESIGN.md`);
+  try { tw.checkBroadcasterKey(key, channel); } catch (e) { fail(e.message); }
+  const token = tw.twitchToken(key, fetchHttp, { save: (next) => writeKeyFile(BROADCASTER_KEY, next, KEYS) });
+  const ch = new tw.TwitchChannel({ channel, token, http: fetchHttp });
+  const text = rest.join(' ');
+  const need = (ok, usage) => { if (!ok) fail(`usage: bin/vmstream twitch ${usage}`); };
+  try {
+    switch (sub) {
+      case 'info': {
+        const i = await ch.info();
+        say(`title     ${i.title || '(none)'}`);
+        say(`category  ${i.category || '(none)'}`);
+        say(`tags      ${i.tags.join(' ') || '(none)'}`);
+        say(`language  ${i.language || '(none)'}`);
+        break;
+      }
+      case 'title':
+        need(text, 'title <text>');
+        say(`title: ${await ch.setTitle(text)}`);
+        break;
+      case 'category': {
+        need(text, 'category <name>');
+        const r = await ch.setCategory(text);
+        if (r.set) { say(`category: ${r.set.name}`); break; }
+        say(`No category is called "${text}", so nothing changed.`);
+        if (r.suggestions.length) say(`The search found: ${r.suggestions.map((n) => `"${n}"`).join(', ')}`);
+        process.exit(1);
+      }
+      case 'tags':
+        if (!rest.length) say(`tags: ${(await ch.info()).tags.join(' ') || '(none)'}`);
+        else if (rest.length === 1 && rest[0] === '--clear') { await ch.setTags([]); say('tags: (none)'); }
+        else say(`tags: ${(await ch.setTags(rest)).join(' ')}`);
+        break;
+      case 'mods': {
+        const mods = await ch.mods();
+        say(mods.length ? `${mods.length} moderator${mods.length === 1 ? '' : 's'}: ${mods.join(', ')}` : 'no moderators');
+        break;
+      }
+      case 'mod': {
+        const [what, login, ...extra] = rest;
+        need(['add', 'remove'].includes(what) && login && !extra.length, 'mod add|remove <login>');
+        if (what === 'add') await ch.addMod(login); else await ch.removeMod(login);
+        say(`${tw.checkLogin(login)} ${what === 'add' ? 'is now a moderator' : 'is no longer a moderator'} of #${channel.toLowerCase()}`);
+        break;
+      }
+      case 'automod': {
+        need(rest.length <= 1, 'automod [0-4]');
+        const s = rest.length ? await ch.setAutomod(rest[0]) : await ch.automod();
+        if (!s) { say('AutoMod: no settings came back'); break; }
+        const cats = ['aggression', 'bullying', 'disability', 'misogyny', 'race_ethnicity_or_religion', 'sex_based_terms', 'sexuality_sex_or_gender', 'swearing'];
+        say(`AutoMod: ${s.overall_level == null ? 'set per category, no overall level' : `level ${s.overall_level}`}${rest.length ? ' (set)' : ''}`);
+        say(`  ${cats.filter((c) => c in s).map((c) => `${c.replace(/_/g, ' ')} ${s[c]}`).join(', ')}`);
+        break;
+      }
+      case 'timeout': {
+        const [login, secs, ...why] = rest;
+        need(login && secs, 'timeout <login> <secs> [reason]');
+        await ch.timeOut(login, secs, why.join(' '));
+        say(`${tw.checkLogin(login)} is timed out for ${secs} s`);
+        break;
+      }
+      case 'unban':
+        need(rest.length === 1, 'unban <login>');
+        await ch.unban(rest[0]);
+        say(`${tw.checkLogin(rest[0])} is unbanned`);
+        break;
+      default:
+        fail(TWITCH_USAGE);
+    }
+  } catch (e) {
+    fail(/oauth2\/token/.test(e.message) ? `${e.message}; the token couldn't be refreshed: run bin/vmstream twitch-auth --broadcaster` : e.message);
+  }
+}
+
+async function base(args) {
+  const m = await import(pathToFileURL(join(ROOT, 'core', 'base.js')).href);
+  const gib = (b) => `${(b / 1024 ** 3).toFixed(1)} GiB`;
+  if (!args.length) {
+    const all = await m.baseStates().catch((e) => fail(e.message));
+    if (!all.length) say('No guest images yet (data/<os>/base.qcow2).');
+    for (const b of all) {
+      const text = !b.why
+        ? `ready: made ${new Date(b.info.created).toLocaleString()}, at its desktop ${b.info.readyS} s after boot; RAM ${gib(b.info.bytes?.state ?? 0)}, disk ${gib(b.info.bytes?.disk ?? 0)}`
+        : b.stale ? `stale, a reset boots cold: ${b.why}. \`bin/vmstream base ${b.os}\` makes a new one` : `none: a reset boots cold. \`bin/vmstream base ${b.os}\` makes one`;
+      say(`${b.os.padEnd(10)}${text}`);
+    }
+    return;
+  }
+  const need = ['qemu-img', 'qemu-system-x86_64', 'bwrap', 'socat', 'systemd-run', 'mkfifo'];
+  const missing = need.filter((t) => !which(t));
+  if (missing.length) fail(`${missing.join(', ')} not on PATH. Run this inside nix-shell in ${ROOT}`);
+  const systems = args.includes('--all') ? (await m.baseStates()).map((b) => b.os) : args.filter((a) => !a.startsWith('-'));
+  let now = null;
+  process.once('SIGINT', () => {
+    if (now) sh('systemctl', ['--user', 'stop', `vmstream-base-${now}-vm1`]);
+    process.exit(130);
+  });
+  let bad = 0;
+  for (const os of systems) {
+    now = os;
+    try {
+      const info = await m.makeBase(os, { log: say });
+      say(`${os}: ready, at its desktop ${info.readyS} s after boot; RAM ${gib(info.bytes.state)}, disk ${gib(info.bytes.disk)}`);
+    } catch (e) {
+      bad++;
+      say(`${os}: no base state made: ${e.message}`);
+    }
+  }
+  now = null;
+  if (bad) process.exit(1);
+}
+
+const [cmd, ...args] = process.argv.slice(2);
+const fake = args.find((a) => a.startsWith('--fake-guests')) ? true : null;
+switch (cmd) {
+  case 'start': await start({ fake }); break;
+  case 'run': await runForeground(); break;
+  case 'dry-run': await start({ dry: true, fake }); break;
+  case 'stop': await stop(); break;
+  case 'status': await status(); break;
+  case 'states': startStates(); await status(); break;
+  case 'restart-core': await restartCore(); break;
+  case 'restart-states': restartStates(); await status(); break;
+  case 'logs': logs(args); break;
+  case 'live': await live(args[0], args[1]); break;
+  case 'twitch-auth': await twitchAuth(args); break;
+  case 'twitch': await twitch(args); break;
+  case 'youtube-auth': await youtubeAuth(args); break;
+  case 'preflight': await preflight(args); break;
+  case 'base': await base(args); break;
+  default:
+    say(`vmstream: chat plays real computers. Everything else is on the setup page.
+
+  bin/vmstream start            start it, and print the setup link
+  bin/vmstream run              the same, in the foreground (Docker, or no user systemd)
+  bin/vmstream status           what runs now, and the setup link
+  bin/vmstream stop             the VMs hibernate, and it all stops; start takes them up again
+  bin/vmstream logs [core|out|sink] [-f]
+
+Streaming straight to the platforms (instead of through OBS):
+  bin/vmstream preflight [youtube|twitch]     check the keys and accounts before going live
+  bin/vmstream live youtube|twitch on|off
+  bin/vmstream youtube-auth [--check | --client <file>]
+  bin/vmstream twitch-auth [--broadcaster] [--check | --refresh]
+  bin/vmstream twitch info | title <text> | category <name> | tags ... | mods | mod add|remove <login>
+                      | automod [0-4] | timeout <login> <secs> [reason] | unban <login>
+
+More:
+  bin/vmstream base <os>... | --all     make base states again (after rebuilding an image)
+  bin/vmstream restart-core             restart the core alone; the VMs keep running
+  bin/vmstream dry-run [--fake-guests]  the whole stream, sent only to a stand-in on this computer`);
+    process.exit(cmd ? 1 : 0);
+}

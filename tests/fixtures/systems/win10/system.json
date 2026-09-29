@@ -1,0 +1,20 @@
+{
+  "label": "Windows 10",
+  "short": "Win10",
+  "word": "10",
+  "aliases": [
+    "win10",
+    "windows10"
+  ],
+  "family": "windows",
+  "version": "10.0",
+  "arch": "x86_64",
+  "order": 40,
+  "vm": {
+    "helper": true
+  },
+  "install": {
+    "iso": "install.iso",
+    "image": "Windows 10 Pro"
+  }
+}

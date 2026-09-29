@@ -1,0 +1,71 @@
+--- a/hw/display/virtio-gpu.c
++++ b/hw/display/virtio-gpu.c
+@@ -244,6 +244,31 @@
+     return true;
+ }
+ 
++/*
++ * x-swap-rb: read the guest's 32-bit resources with red and blue the other way round. For a guest
++ * that writes RGBA into what it declared as BGRX (Android-x86 9 with its framebuffer gralloc and
++ * SwiftShader): its whole screen would show with red and blue swapped.
++ */
++static pixman_format_code_t virtio_gpu_pformat(VirtIOGPU *g, uint32_t format)
++{
++    pixman_format_code_t f = virtio_gpu_get_pixman_format(format);
++
++    if (!(g->parent_obj.conf.flags & (1 << VIRTIO_GPU_FLAG_SWAP_RB))) {
++        return f;
++    }
++    switch (f) {
++    case PIXMAN_x8r8g8b8: return PIXMAN_x8b8g8r8;
++    case PIXMAN_a8r8g8b8: return PIXMAN_a8b8g8r8;
++    case PIXMAN_x8b8g8r8: return PIXMAN_x8r8g8b8;
++    case PIXMAN_a8b8g8r8: return PIXMAN_a8r8g8b8;
++    case PIXMAN_b8g8r8x8: return PIXMAN_r8g8b8x8;
++    case PIXMAN_b8g8r8a8: return PIXMAN_r8g8b8a8;
++    case PIXMAN_r8g8b8x8: return PIXMAN_b8g8r8x8;
++    case PIXMAN_r8g8b8a8: return PIXMAN_b8g8r8a8;
++    default: return f;
++    }
++}
++
+ static void virtio_gpu_resource_create_2d(VirtIOGPU *g,
+                                           struct virtio_gpu_ctrl_command *cmd)
+ {
+@@ -280,7 +305,7 @@
+     res->format = c2d.format;
+     res->resource_id = c2d.resource_id;
+ 
+-    pformat = virtio_gpu_get_pixman_format(c2d.format);
++    pformat = virtio_gpu_pformat(g, c2d.format);
+     if (!pformat) {
+         qemu_log_mask(LOG_GUEST_ERROR,
+                       "%s: host couldn't handle guest format %d\n",
+@@ -1400,7 +1425,7 @@
+         res->iov_cnt = qemu_get_be32(f);
+ 
+         /* allocate */
+-        pformat = virtio_gpu_get_pixman_format(res->format);
++        pformat = virtio_gpu_pformat(g, res->format);
+         if (!pformat) {
+             g_free(res);
+             return -EINVAL;
+@@ -1825,6 +1850,8 @@
+     DEFINE_PROP_BIT("blob", VirtIOGPU, parent_obj.conf.flags,
+                     VIRTIO_GPU_FLAG_BLOB_ENABLED, false),
+     DEFINE_PROP_SIZE("hostmem", VirtIOGPU, parent_obj.conf.hostmem, 0),
++    DEFINE_PROP_BIT("x-swap-rb", VirtIOGPU, parent_obj.conf.flags,
++                    VIRTIO_GPU_FLAG_SWAP_RB, false),
+     DEFINE_PROP_UINT8("x-scanout-vmstate-version", VirtIOGPU, scanout_vmstate_version, 2),
+ };
+ 
+--- a/include/hw/virtio/virtio-gpu.h
++++ b/include/hw/virtio/virtio-gpu.h
+@@ -101,6 +101,7 @@
+     VIRTIO_GPU_FLAG_VENUS_ENABLED,
+     VIRTIO_GPU_FLAG_RESOURCE_UUID_ENABLED,
+     VIRTIO_GPU_FLAG_DRM_ENABLED,
++    VIRTIO_GPU_FLAG_SWAP_RB,
+ };
+ 
+ #define virtio_gpu_virgl_enabled(_cfg) \

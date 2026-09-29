@@ -1,0 +1,115 @@
+.stage.vstage { width: 1080px; height: 1920px; }
+
+.vrail { position: absolute; inset: 0; z-index: 1; transition: transform .9s var(--outq); }
+.vrail > * { position: absolute; }
+.vstage .feed { left: 12px; top: 822px; width: 1056px; height: 432px; }
+.vstage .votes { z-index: 3; left: 24px; top: 834px; width: 1032px; display: flex; flex-direction: column; gap: 8px; }
+.vstage .vguide { zoom: 1.5; left: 8px; top: 844px; width: 704px; height: 262.67px; padding: 10px 12px 10px; }
+.vstage .vguide .g-top, .vstage .vguide > .p-head, .vstage .vguide > .g-sys { display: none; }
+.vstage .vguide .g-core { margin-top: 0; }
+.vstage .vguide .g-core > div { flex-direction: row; justify-content: center; align-items: baseline; gap: 6px; padding: 9px 6px; }
+.vstage .vguide .g-core code, .vstage .vguide .g-core span { white-space: nowrap; }
+.vstage .vguide .g-core .ic { align-self: center; }
+.vstage .vguide .g-spot { margin-top: 10px; }
+.vstage .vguide .g-grid text { font-size: 19px; }
+.vstage .vguide .g-txt p.fit { font-size: 19px; }
+.vstage .vguide .g-txt p.fit code { font-size: 19px; }
+.vstage .vguide .g-sysgrid { gap: 8px 10px; }
+.vstage .vguide .g-sysgrid > div { gap: 8px; }
+.vstage .vguide .g-sysgrid img { width: 52px; height: 39px; border-radius: 5px; }
+.vstage .vguide .g-sysgrid span { font-size: 19px; }
+.stage.vstage .kcard { left: 12px; top: 1266px; bottom: auto; width: 1056px; height: 394px; padding: 12px 14px; overflow: hidden;
+  transform: translateY(740px); }
+.stage.vstage.l2 .kcard { top: 1518px; width: 1056px; padding-inline: 14px; transform: translateY(460px); }
+.stage.vstage .kcard.up { transform: none; }
+.vstage .deckp { left: 12px; top: 1672px; width: 592px; height: 236px; }
+.vstage .bm { left: 616px; top: 1672px; width: 452px; height: 236px; }
+.vstage .feed, .vstage .deckp, .vstage .bm { transition: transform .9s var(--outq); }
+.vstage.l2 .feed { transform: translateY(1100px); }
+.vstage.l2 .deckp, .vstage.l2 .bm { transform: translateY(300px); }
+.vstage.l2 .votes { top: 1530px; }
+.vstage.l2 .vguide { top: 1012px; }
+.vstage.l4 .deckp { width: 1056px; }
+.vstage.l4 .decks.grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 24px; }
+.vstage.l4 .bm { transform: translateY(300px); }
+
+.vstage.cinema .vrail { transform: translateY(1110px); }
+
+.vstage .p-head { gap: 14px; margin-bottom: 10px; font-size: 28px; }
+.vstage .p-head > b { font-size: 32px; }
+.vstage .p-head code { font-size: 28px; padding: 1px 6px; }
+.vstage .p-head > .ic, .vstage .bm-h > .ic { width: 36px; height: 36px; }
+
+.vstage .list { padding: 0 16px 6px; }
+.vstage .msg { height: 106px; grid-template-columns: minmax(0, 1fr) 128px 44px; column-gap: 16px; }
+.vstage .mb { gap: 6px; }
+.vstage .mt { height: 46px; gap: 12px; font-size: 36px; }
+.vstage .mt .pf, .vstage .mt .via { width: 30px; height: 30px; }
+.vstage .vmb { font-size: 28px; }
+.vstage .mt .more { font-size: 28px; padding: 5px 10px; }
+.vstage .ml { height: 38px; gap: 16px; }
+.vstage .ms { font-size: 28px; }
+.vstage .raw { font-size: 28px; max-width: 55%; }
+.vstage .mk { height: 44px; }
+.vstage .mk .ic { width: 40px; height: 40px; }
+.vstage .msg.sys .mk { width: 44px; height: 44px; }
+.vstage .msg.sys .mk .ic { width: 28px; height: 28px; }
+.vstage .kc { font-size: 30px; padding: 5px 10px; min-width: 44px; }
+.vstage .then .ic { width: 32px; height: 32px; }
+.vstage .ubtn { font-size: 28px; padding: 5px 14px; }
+.vstage .pv { width: 128px; height: 96px; }
+.vstage .pi .ic { width: 44px; height: 44px; }
+.vstage .pv .po { gap: 4px; padding: 4px; }
+.vstage .pk { gap: 4px; }
+.vstage .pk kbd, .vstage .pt { font-size: 28px; padding: 3px 6px; }
+.vstage .pk small, .vstage .pb { font-size: 28px; }
+.vstage .pb { padding: 5px 8px; }
+.vstage .pk kbd.bad:empty, .vstage .pb.bad:empty { width: 48px; height: 36px; }
+.vstage .pt.bad:empty { width: 80px; height: 36px; }
+
+.vstage .vcard { height: 148px; column-gap: 20px; padding: 16px 20px 0; }
+.vstage .vq { font-size: 34px; }
+.vstage .vh, .vstage .vtime { font-size: 28px; }
+.vstage .vh code, .vstage .vq code { font-size: 28px; }
+.vstage .vcount { font-size: 40px; line-height: 40px; }
+.vstage .vcount small { font-size: 28px; }
+.vstage .vtime .ic { width: 28px; height: 28px; }
+.vstage .vdots { height: 14px; }
+.vstage .vcard.slim { height: 88px; padding: 0 20px 12px; }
+.vstage .vcard.slim .vq { font-size: 32px; }
+.vstage .vcard.slim .vcount { font-size: 36px; }
+
+.vstage .locks { top: -10px; height: calc(1.1 / 6.3 * 100% + 10px); gap: 2px; }
+.vstage .lk-row { height: 30px; gap: 6px; }
+.vstage .lk-row b { display: none; }
+.vstage .lk { gap: 6px; font-size: 28px; line-height: 30px; }
+.vstage .lk i { width: 12px; height: 12px; border-width: 2px; }
+.vstage .lk-caps { width: 88px; } .vstage .lk-num { width: 74px; } .vstage .lk-scroll { width: 104px; }
+
+.vstage .shot .sl { top: calc(100% + 6px); font-size: 28px; }
+.vstage .bmdeck.none::after { font-size: 28px; top: 25%; }
+
+.vstage .vm .busy span, .vstage .vm .free span, .vstage .vm .free code, .vstage .vbad { font-size: 38px; }
+.vstage.l2:not(.cinema) .vm .busy span, .vstage.l2:not(.cinema) .vm .free span, .vstage.l2:not(.cinema) .vm .free code, .vstage.l2:not(.cinema) .vbad { font-size: 40px; }
+.vstage.l4 .vm .busy span, .vstage.l4 .vbad { font-size: 75px; }
+.vstage .vbad .ic { width: 1em; height: 1em; }
+
+.vstage .brb-title { flex-wrap: wrap; row-gap: 0; max-width: 960px; font-size: 200px; }
+
+.vstage.vt .vrail { z-index: 3; }
+.vstage.vt .vrail > .feed { view-transition-name: v-feed; }
+.vstage.vt .vrail > .votes { view-transition-name: v-votes; }
+.vstage.vt .vrail > .guide { view-transition-name: v-guide; }
+.vstage.vt .vrail > .deckp { view-transition-name: v-deck; }
+.vstage.vt .vrail > .bm { view-transition-name: v-bm; }
+.vstage.vt.vt-new .brb { view-transition-name: brb; }
+.vstage.vt.vt-new .bars { view-transition-name: bars; }
+::view-transition-group(v-feed), ::view-transition-group(v-votes), ::view-transition-group(v-guide), ::view-transition-group(v-deck),
+::view-transition-group(v-bm) { overflow: clip; border-radius: 6px; }
+::view-transition-old(v-feed), ::view-transition-old(v-votes), ::view-transition-old(v-guide), ::view-transition-old(v-deck),
+::view-transition-old(v-bm) { display: none; }
+::view-transition-old(v-feed), ::view-transition-new(v-feed) { object-position: 0 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vrail, .vstage .deckp, .vstage .bm { transition: none; }
+}

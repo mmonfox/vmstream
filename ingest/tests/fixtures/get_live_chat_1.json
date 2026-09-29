@@ -1,0 +1,27 @@
+{
+  "responseContext": {},
+  "continuationContents": {
+    "liveChatContinuation": {
+      "continuations": [{ "invalidationContinuationData": { "continuation": "NEXT_1", "timeoutMs": 800 } }],
+      "actions": [
+        { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+          "id": "m-old", "message": { "runs": [{ "text": "!reboot" }] },
+          "authorName": { "simpleText": "Too Early" }, "authorExternalChannelId": "UCold",
+          "timestampUsec": "1790000099000000" } } } },
+        { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+          "id": "m-1", "message": { "runs": [{ "text": "!c C7 " }, { "emoji": { "emojiId": "🦆", "shortcuts": [":duck:"] } }, { "text": " go" }] },
+          "authorName": { "simpleText": "Pixel Goose 🦆" }, "authorExternalChannelId": "UCpixel",
+          "timestampUsec": "1790000100500000" } } } },
+        { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+          "id": "m-2", "message": { "runs": [{ "text": "!os xp " }, { "emoji": { "emojiId": "UCx/abc", "shortcuts": [":yt-custom:"], "isCustomEmoji": true } }] },
+          "authorName": { "simpleText": "The Owner" }, "authorExternalChannelId": "UCowner",
+          "authorBadges": [{ "liveChatAuthorBadgeRenderer": { "icon": { "iconType": "OWNER" }, "tooltip": "Owner" } }],
+          "timestampUsec": "1790000101000000" } } } },
+        { "addChatItemAction": { "item": { "liveChatMembershipItemRenderer": {
+          "id": "m-member", "authorName": { "simpleText": "New Member" }, "authorExternalChannelId": "UCmember",
+          "timestampUsec": "1790000101500000" } } } },
+        { "markChatItemAsDeletedAction": { "targetItemId": "m-1" } }
+      ]
+    }
+  }
+}

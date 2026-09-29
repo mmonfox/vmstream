@@ -1,0 +1,28 @@
+--- a/ui/vnc.c
++++ b/ui/vnc.c
+@@ -1193,10 +1193,24 @@
+         }
+     }
+ 
++    vs->has_dirty = 0;
++    if (!n) {
++        /*
++         * vmstream: nothing of this client's is dirty (has_dirty also counts
++         * the lossy refresh of rects sent to *other* clients). vnc_job_push
++         * drops an empty job, and job_update would stay set for good: this
++         * client would never be sent another update, incremental or forced.
++         * Keep its request waiting instead.
++         */
++        vnc_job_push(job);
++        if (vs->update == VNC_STATE_UPDATE_FORCE) {
++            vs->update = VNC_STATE_UPDATE_INCREMENTAL;
++        }
++        return 0;
++    }
+     vs->job_update = vs->update;
+     vs->update = VNC_STATE_UPDATE_NONE;
+     vnc_job_push(job);
+-    vs->has_dirty = 0;
+     return n;
+ }
+ 

@@ -1,0 +1,2 @@
+:tmi.twitch.tv CAP * ACK :twitch.tv/tags twitch.tv/commands
+:justinfan12345!justinfan12345@justinfan12345.tmi.twitch.tv JOIN #somechannel

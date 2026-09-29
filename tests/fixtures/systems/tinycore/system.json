@@ -1,0 +1,16 @@
+{
+  "label": "Tiny Core Linux",
+  "short": "Tiny Core",
+  "name": "Tiny Core",
+  "word": "tinycore",
+  "aliases": [
+    "tiny",
+    "tc"
+  ],
+  "icon": "cpu",
+  "family": "linux",
+  "distro": "tinycore",
+  "version": "17.1",
+  "arch": "x86",
+  "order": 70
+}

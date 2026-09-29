@@ -1,0 +1,19 @@
+{
+  "continuationContents": {
+    "liveChatContinuation": {
+      "continuations": [{ "timedContinuationData": { "continuation": "NEXT_2", "timeoutMs": 60000 } }],
+      "actions": [
+        { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+          "id": "m-2", "message": { "runs": [{ "text": "!os xp" }] },
+          "authorName": { "simpleText": "The Owner" }, "authorExternalChannelId": "UCowner",
+          "timestampUsec": "1790000101000000" } } } },
+        { "addChatItemAction": { "item": { "liveChatPaidMessageRenderer": {
+          "id": "m-3", "message": { "runs": [{ "text": "!veto 145" }] },
+          "authorName": { "simpleText": "A Mod" }, "authorExternalChannelId": "UCmod",
+          "authorBadges": [{ "liveChatAuthorBadgeRenderer": { "icon": { "iconType": "MODERATOR" } } }],
+          "purchaseAmountText": { "simpleText": "$2.00" },
+          "timestampUsec": "1790000102000000" } } } }
+      ]
+    }
+  }
+}

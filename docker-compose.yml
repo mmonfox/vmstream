@@ -1,0 +1,18 @@
+services:
+  vmstream:
+    build: .
+    image: vmstream
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data
+    devices:
+      - /dev/kvm
+      - /dev/net/tun
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+    stop_grace_period: 3m
+    shm_size: 1g

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-v="{{v}}">
+<head>
+<meta charset="utf-8">
+<title>vmstream stage</title>
+<link rel="stylesheet" href="/v{{v}}/css/stage.css">
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<div class="stage l1" id="stage">
+  <div id="tiles"></div>
+  <div class="gbar" id="gbar"></div>
+  <div class="rail-plate" id="plate"></div>
+  <aside class="rail v" id="rail">
+    <section class="feed" id="feedBox"><div class="list" id="feed"></div><div class="r-meta" id="meta"></div></section>
+    <div class="votes" id="votes"></div>
+    <section class="guide" id="guide"></section>
+    <section class="deckp">
+      <div class="p-head" data-ic="history"><b>Snapshots</b><span><code>!revert 3m</code> <code>!unrevert</code></span></div>
+      <div class="decks" id="decks"></div>
+    </section>
+    <section class="bm">
+      <div class="p-head bm-h" data-ic="bookmark"><b>Saved</b><span><code>!save name</code> <code>!load name</code></span></div>
+      <div class="saved" id="saved"></div>
+    </section>
+  </aside>
+  <section class="keys kcard" id="kcard">
+    <div class="p-head kb-h" data-ic="keyboard" aria-label="Keyboard"><span>Key <code>!k enter</code> <code>!k ctrl+s</code></span><i class="sep">·</i><span>Type <code>!t hello</code></span><i class="sep">·</i><span>Type &amp; Send Enter <code>!s hello</code></span></div>
+    <div class="kbd" id="kbd"></div>
+  </section>
+  <div class="brb" id="brb" hidden>
+    <svg class="brb-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/></svg>
+    <div class="brb-head">
+      <b class="brb-title"><span><i>Be</i></span> <span><i>right</i></span> <span><i>back</i></span></b>
+    </div>
+    <span class="brb-away" id="brbAway"></span>
+  </div>
+  <div class="bars" id="bars" hidden></div>
+</div>
+<script type="module" src="/v{{v}}/js/app.js"></script>
+</body>
+</html>

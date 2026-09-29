@@ -1,0 +1,15 @@
+{
+  "label": "Windows 98",
+  "short": "98",
+  "word": "98",
+  "aliases": [
+    "win98"
+  ],
+  "family": "windows",
+  "version": "4.10",
+  "arch": "x86",
+  "order": 30,
+  "vm": {
+    "helper": true
+  }
+}

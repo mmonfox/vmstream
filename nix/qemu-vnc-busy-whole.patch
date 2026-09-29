@@ -1,0 +1,33 @@
+--- a/ui/vnc.c
++++ b/ui/vnc.c
+@@ -1163,6 +1163,30 @@
+     height = pixman_image_get_height(vd->server);
+     width = pixman_image_get_width(vd->server);
+ 
++    /*
++     * vmstream: most of the screen changed (a 3D game in motion): all of it as one rect. Cut into its
++     * dirty runs it went out as hundreds of small rects a frame, each a JPEG of its own for the worker
++     * to make and the viewer to decode (Mario 64 in water: ~330 a frame, the stage page at a whole
++     * core); as one, Tight sends a screen that changes this often as a single JPEG.
++     */
++    {
++        int cols = DIV_ROUND_UP(width, VNC_DIRTY_PIXELS_PER_BIT);
++        long dirty = 0;
++        int i;
++
++        for (y = 0; y < height; y++) {
++            for (i = 0; i < BITS_TO_LONGS(cols); i++) {
++                dirty += ctpopl(vs->dirty[y][i]);
++            }
++        }
++        if (dirty * 2 > (long)height * cols) {
++            for (y = 0; y < height; y++) {
++                bitmap_clear(vs->dirty[y], 0, VNC_DIRTY_BPL(vs));
++            }
++            n += vnc_job_add_rect(job, 0, 0, width, height);
++        }
++    }
++
+     y = 0;
+     for (;;) {
+         int x, h;

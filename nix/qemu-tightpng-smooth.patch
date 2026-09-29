@@ -1,0 +1,13 @@
+--- a/ui/vnc-enc-tight.c
++++ b/ui/vnc-enc-tight.c
+@@ -1429,7 +1429,9 @@
+     int ret;
+ 
+     if (colors == 0) {
+-        if (tight_detect_smooth_image(vs, &worker->tight, w, h)) {
++        /* TightPNG: a PNG (send_full_color_rect), never zlib stream state a late viewer lacks */
++        if (!tight_can_send_png_rect(vs, &worker->tight, w, h) &&
++            tight_detect_smooth_image(vs, &worker->tight, w, h)) {
+             ret = send_gradient_rect(vs, worker, x, y, w, h);
+         } else {
+             ret = send_full_color_rect(vs, worker, x, y, w, h);

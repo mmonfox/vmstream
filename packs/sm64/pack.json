@@ -1,0 +1,90 @@
+{
+  "label": "Super Mario 64",
+  "short": "Mario 64",
+  "word": "mario",
+  "aliases": [
+    "mario",
+    "sm64",
+    "mario64",
+    "supermario64",
+    "supermario",
+    "m64"
+  ],
+  "icon": "star",
+  "kind": "game",
+  "order": 91,
+  "about": "The PC port, built from your own cartridge dump.",
+  "vm": {
+    "machine": "q35",
+    "memoryMb": 1024,
+    "cpus": 3,
+    "memoryMax": "2G",
+    "cpuQuota": "400%",
+    "pointer": "ps2",
+    "bootCentred": true,
+    "lan": false,
+    "setsClock": false,
+    "needsBaseState": true,
+    "ducksMusic": false,
+    "baseKeys": [
+      [
+        45000,
+        "enter"
+      ],
+      [
+        5000,
+        "enter"
+      ],
+      [
+        8000,
+        null
+      ]
+    ],
+    "extra": [
+      "-global",
+      "VGA.xres=1024",
+      "-global",
+      "VGA.yres=768"
+    ]
+  },
+  "game": {
+    "textBoxes": true,
+    "grabs": true,
+    "flipX": true,
+    "commandsOnly": true
+  },
+  "notes": [
+    "In software: an N64 game is light, and RAM states keep undo points and bookmarks as for the desktops.",
+    "Its own music is off (Nintendo music gets streams claimed); its sounds stay, and the stream music plays on under them.",
+    "Its base state is in the game: Enter at the title screen, Enter at file select, saved 8 s in."
+  ],
+  "image": {
+    "needs": [
+      {
+        "file": "sm64/baserom.us.z64",
+        "sha1": "9bef1128717f958171a4afac3ed78ee2bb4e86ce",
+        "what": "your own Super Mario 64 (US) cartridge dump"
+      }
+    ],
+    "build": [
+      [
+        "nix-build",
+        "images/sm64",
+        "--arg",
+        "rom",
+        "$DATA/sm64/baserom.us.z64",
+        "-o",
+        "$DATA/sm64/image"
+      ],
+      [
+        "qemu-img",
+        "convert",
+        "-O",
+        "qcow2",
+        "$DATA/sm64/image/nixos.qcow2",
+        "$DATA/sm64/base.qcow2"
+      ]
+    ]
+  },
+  "family": "other"
+}

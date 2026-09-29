@@ -1,0 +1,20 @@
+{
+  "label": "Chess",
+  "short": "Chess",
+  "word": "chess",
+  "aliases": ["xboard"],
+  "icon": "trophy",
+  "kind": "game",
+  "order": 92,
+  "about": "Chat plays White against GNU Chess: drag a piece, !d E2 E4.",
+  "family": "other",
+  "screen": [1024, 768],
+  "vm": { "memoryMb": 1024, "cpus": 2, "memoryMax": "2G", "cpuQuota": "200%", "lan": false, "setsClock": false },
+  "notes": ["XBoard and GNU Chess on a small NixOS (images/chess, images/kiosk.nix), in software: its RAM states keep undo points and bookmarks."],
+  "image": {
+    "build": [
+      ["nix-build", "images/chess", "-o", "$DATA/chess/image"],
+      ["qemu-img", "convert", "-O", "qcow2", "$DATA/chess/image/nixos.qcow2", "$DATA/chess/base.qcow2"]
+    ]
+  }
+}

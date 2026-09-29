@@ -1,0 +1,5 @@
+@badge-info=;badges=broadcaster/1;color=#FF0000;display-name=SomeChannel;id=t-1;mod=0;room-id=111;tmi-sent-ts=1790000100500;user-id=111 :somechannel!somechannel@somechannel.tmi.twitch.tv PRIVMSG #somechannel :!reset
+@badges=moderator/1,subscriber/12;display-name=Mod\sPerson;id=t-2;mod=1;room-id=111;tmi-sent-ts=1790000101000;user-id=222 :modperson!modperson@modperson.tmi.twitch.tv PRIVMSG #somechannel :!veto 145
+@badges=;display-name=pixelgoose;id=t-3;mod=0;room-id=111;tmi-sent-ts=1790000101500;user-id=333 :pixelgoose!pixelgoose@pixelgoose.tmi.twitch.tv PRIVMSG #somechannel :ACTION !k enter
+@badges=;display-name=;id=t-4;mod=0;room-id=111;tmi-sent-ts=1790000000000;user-id=444 :late!late@late.tmi.twitch.tv PRIVMSG #somechannel :!reboot
+PING :tmi.twitch.tv

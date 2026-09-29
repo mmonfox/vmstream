@@ -1,0 +1,20 @@
+{
+  "label": "Windows Vista",
+  "short": "Vista",
+  "name": "Vista",
+  "word": "vista",
+  "aliases": [
+    "winvista"
+  ],
+  "family": "windows",
+  "version": "6.0",
+  "arch": "x86",
+  "order": 10,
+  "vm": {
+    "helper": true
+  },
+  "install": {
+    "iso": "install.iso",
+    "image": "Windows Vista ULTIMATE"
+  }
+}

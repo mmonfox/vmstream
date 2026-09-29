@@ -1,0 +1,9 @@
+{
+  "label": "Ubuntu",
+  "word": "ubuntu",
+  "family": "linux",
+  "distro": "ubuntu",
+  "version": "24.04",
+  "arch": "x86_64",
+  "order": 80
+}

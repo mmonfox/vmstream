@@ -1,0 +1,11 @@
+{
+  "label": "TempleOS",
+  "word": "temple",
+  "aliases": [
+    "temple"
+  ],
+  "icon": "church",
+  "family": "templeos",
+  "arch": "x86_64",
+  "order": 50
+}

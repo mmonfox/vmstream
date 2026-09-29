@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "vmhelper",
+  "version": "1",
+  "name": "vmhelper",
+  "description": "Answers vmstream's helper on the serial port: where menu buttons are, and how long a block takes to break; beside an item screen it writes the chat commands for it. Otherwise it only reads the game.",
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": { "client": ["io.vmstream.helper.VmHelper"] },
+  "depends": { "fabricloader": ">=0.19.0", "minecraft": "*" }
+}

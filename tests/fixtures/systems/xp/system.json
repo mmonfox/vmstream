@@ -1,0 +1,16 @@
+{
+  "label": "Windows XP",
+  "short": "XP",
+  "name": "XP",
+  "word": "xp",
+  "aliases": [
+    "winxp"
+  ],
+  "family": "windows",
+  "version": "5.1",
+  "arch": "x86",
+  "order": 20,
+  "vm": {
+    "helper": true
+  }
+}

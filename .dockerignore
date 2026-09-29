@@ -1,0 +1,5 @@
+data
+node_modules
+.git
+**/*.qcow2
+**/*.iso

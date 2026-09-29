@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>vmstream test page</title>
+<style>
+  :root { --slate: #1d2430; --slate2: #273042; --ink: #e8ecf2; --dim: #8a96a8; }
+  html, body { margin: 0; width: 2560px; height: 1440px; overflow: hidden; background: #0e1116;
+    font: 20px/1.3 "Noto Sans", "DejaVu Sans", sans-serif; color: var(--ink); }
+  #bg { position: absolute; inset: 0; background: conic-gradient(from 0deg at 50% 50%, #151b26, #1b2638, #151b26, #10151e, #151b26);
+    animation: spin 20s linear infinite; transform-origin: 50% 50%; scale: 2.2; }
+  @keyframes spin { to { rotate: 360deg; } }
+  .tile { position: absolute; top: 0; width: 1280px; height: 960px; overflow: hidden; background: #000; }
+  .tile canvas { width: 1280px; height: 960px; image-rendering: auto; display: block; }
+  #t1 { left: 0; } #t2 { left: 1280px; }
+  #rail { position: absolute; left: 0; top: 960px; width: 2560px; height: 480px; background: var(--slate);
+    display: grid; grid-template-columns: 420px 760px 900px 480px; }
+  #rail > div { border-left: 2px solid var(--slate2); padding: 16px; overflow: hidden; position: relative; }
+  #log .line { height: 52px; border-bottom: 1px solid var(--slate2); }
+  #log .raw { font: 14px monospace; color: var(--dim); }
+  #kbd { display: grid; grid-template-columns: repeat(15, 1fr); gap: 6px; align-content: start; }
+  #kbd span { height: 52px; border-radius: 6px; background: var(--slate2); font: 14px monospace; display: grid; place-items: center; }
+  #kbd span.on { background: #4b6fa8; }
+  .cur { position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; border: 3px solid #fff;
+    box-shadow: 0 2px 6px #0008; will-change: transform; }
+  .cur b { position: absolute; left: 34px; top: 2px; font-size: 16px; padding: 1px 8px; border-radius: 10px; white-space: nowrap; color: #111; }
+  #sweep { position: absolute; top: 0; width: 12px; height: 1440px; background: #fff3; will-change: transform; }
+  #clock { position: absolute; right: 24px; top: 980px; font: 32px monospace; }
+  #bars { position: absolute; left: 0; top: 0; display: grid; grid-template-columns: repeat(16, 24px); background: #808080; z-index: 10; }
+  #bars i { width: 24px; height: 24px; background: #000; }
+  #bars i.b1 { background: #fff; }
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<div class="tile" id="t1"><canvas width="960" height="720"></canvas></div>
+<div class="tile" id="t2"><canvas width="1024" height="768"></canvas></div>
+<div id="rail">
+  <div><h2>12 active</h2><p>snapshots</p></div>
+  <div id="log"></div>
+  <div id="kbd"></div>
+  <div><h2>How to play</h2><p>!c C7 &middot; !t hello &middot; !k enter</p></div>
+</div>
+<div id="sweep"></div>
+<div id="clock"></div>
+<div id="bars"></div>
+<script>
+'use strict';
+const W = 2560, H = 1440, SLOT = 1000 / 60;
+const bars = document.getElementById('bars');
+const cells = [];
+for (let i = 0; i < 32; i++) { const c = document.createElement('i'); bars.appendChild(c); cells.push(c); }
+function paintBars(frame, slot) {
+  for (let b = 0; b < 16; b++) {
+    cells[b].className = (frame >> (15 - b)) & 1 ? 'b1' : '';
+    cells[16 + b].className = (slot >> (15 - b)) & 1 ? 'b1' : '';
+  }
+}
+
+const guests = [...document.querySelectorAll('.tile canvas')].map((cv, n) => {
+  const ctx = cv.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, cv.width, cv.height);
+  g.addColorStop(0, n ? '#1b5e20' : '#0d47a1'); g.addColorStop(1, n ? '#004d40' : '#311b92');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = '#c0c0c0'; ctx.fillRect(0, cv.height - 40, cv.width, 40);
+  const img = ctx.createImageData(128, 128);
+  return { cv, ctx, img, n };
+});
+function drawGuest(gs, t) {
+  const { cv, ctx, img, n } = gs;
+  const d = img.data;
+  const k = (t / 7) | 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const p = (i >> 2);
+    d[i] = (p * 3 + k * 5) & 255; d[i + 1] = ((p >> 7) * 4 + k) & 255; d[i + 2] = (k * 2 + n * 80) & 255; d[i + 3] = 255;
+  }
+  for (let j = 0; j < 4; j++) {
+    const x = ((Math.sin(t / 900 + j * 1.7 + n) + 1) / 2) * (cv.width - 128);
+    const y = ((Math.cos(t / 700 + j * 2.3) + 1) / 2) * (cv.height - 168);
+    ctx.putImageData(img, x | 0, y | 0);
+  }
+  ctx.fillStyle = '#c0c0c0'; ctx.fillRect(cv.width - 140, cv.height - 36, 136, 32);
+  ctx.fillStyle = '#000'; ctx.font = '20px monospace';
+  ctx.fillText(new Date().toTimeString().slice(0, 8), cv.width - 130, cv.height - 12);
+}
+
+const log = document.getElementById('log');
+const names = ['pixelgoose', 'spamton', 'lina', 'ok_boomer', 'viewer4821', 'moth', 'quietcat', 'rasa'];
+let lines = 0;
+function addLine() {
+  const l = document.createElement('div');
+  l.className = 'line';
+  const who = names[lines % names.length];
+  l.innerHTML = `${who} clicked square E${(lines % 18) + 1}.${(lines % 9) + 1}<div class="raw">!c E${(lines % 18) + 1}.${(lines % 9) + 1}</div>`;
+  l.animate([{ transform: 'translateY(52px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 250 });
+  log.appendChild(l);
+  while (log.children.length > 8) log.firstChild.remove();
+  lines++;
+}
+const kbd = document.getElementById('kbd');
+const keys = [];
+for (let i = 0; i < 75; i++) { const s = document.createElement('span'); s.textContent = 'k' + i; kbd.appendChild(s); keys.push(s); }
+
+const curs = [];
+for (let i = 0; i < 20; i++) {
+  const c = document.createElement('div');
+  c.className = 'cur';
+  c.style.background = `hsl(${i * 47 % 360} 70% 60%)`;
+  c.innerHTML = `<b style="background:hsl(${i * 47 % 360} 70% 60%)">${names[i % names.length]}${i}</b>`;
+  document.body.appendChild(c);
+  curs.push(c);
+}
+const sweep = document.getElementById('sweep');
+const clock = document.getElementById('clock');
+
+const s5 = window.__s5 = { frames: 0, start: 0, last: 0, gaps: { '<20': 0, '20-30': 0, '30-50': 0, '>50': 0 }, longest: 0 };
+function frame(ts) {
+  if (!s5.start) s5.start = ts;
+  if (s5.last) {
+    const gap = ts - s5.last;
+    s5.gaps[gap < 20 ? '<20' : gap < 30 ? '20-30' : gap < 50 ? '30-50' : '>50']++;
+    if (gap > s5.longest) s5.longest = gap;
+  }
+  s5.last = ts;
+  s5.frames++;
+  paintBars(s5.frames & 0xffff, Math.round(ts / SLOT) & 0xffff);
+  for (const g of guests) drawGuest(g, ts);
+  for (let i = 0; i < curs.length; i++) {
+    const x = 60 + ((Math.sin(ts / (1300 + i * 37) + i) + 1) / 2) * (W - 200);
+    const y = 60 + ((Math.cos(ts / (1100 + i * 53) + i * 2) + 1) / 2) * (H - 600);
+    curs[i].style.transform = `translate(${x | 0}px, ${y | 0}px)`;
+  }
+  sweep.style.transform = `translateX(${((ts / 4) % W) | 0}px)`;
+  if (s5.frames % 20 === 0) addLine();
+  if (s5.frames % 7 === 0) { const k = keys[(s5.frames / 7) % keys.length | 0]; k.classList.add('on'); setTimeout(() => k.classList.remove('on'), 300); }
+  clock.textContent = `${(ts / 1000).toFixed(2)} s  #${s5.frames}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en" data-v="{{v}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vmstream setup</title>
+<link rel="stylesheet" href="/v{{v}}/css/setup.css">
+</head>
+<body>
+<header class="top">
+  <b class="brand">vmstream</b>
+  <span class="state" id="state" data-s="stopped">…</span>
+  <span class="grow"></span>
+  <span class="saved" id="saved" hidden>Saved</span>
+  <a class="btn ghost" id="openStage" href="/app.html" target="_blank">Open the stage</a>
+</header>
+
+<div class="wrap">
+<nav class="nav" id="nav" aria-label="Sections">
+  <a href="#stream" aria-current="true">Stream</a>
+  <a href="#chat">Chat</a>
+  <a href="#systems">Systems &amp; games</a>
+  <a href="#programs">Programs</a>
+  <a href="#internet">Internet</a>
+  <a href="#rules">Rules</a>
+  <a href="#look">Look</a>
+</nav>
+
+<main class="main">
+
+<section id="start" hidden>
+  <div class="card start">
+    <div class="start-head"><h2>Get started</h2><span class="muted" id="startCount"></span></div>
+    <ol class="steps">
+      <li data-step="system"><i class="tick"></i><span><b>Add a system</b><small>Drop an ISO, download a free one (Android, Linux), or add a game like Chess</small></span><a class="btn small" href="#systems">Add one</a></li>
+      <li data-step="chat"><i class="tick"></i><span><b>Connect your chat</b><small>Your YouTube, Twitch or Kick channel, so viewers can play</small></span><a class="btn small" href="#chat">Connect</a></li>
+      <li data-step="out" id="stepOutObs"><i class="tick"></i><span><b>Add the stage to OBS</b><small>A Browser source, 1920×1080, with “Control audio via OBS”: <code id="startUrl"></code></small></span><button class="btn small" data-copy="startUrl">Copy</button></li>
+      <li data-step="out" id="stepOutKey" hidden><i class="tick"></i><span><b>Add a stream key</b><small>YouTube, Twitch or Kick: vmstream sends the stream there itself</small></span><a class="btn small" href="#stream">Add</a></li>
+    </ol>
+  </div>
+</section>
+
+<section id="stream">
+  <h2>Stream</h2>
+  <div class="card">
+    <h3>How it goes out</h3>
+    <div class="choice" role="radiogroup">
+      <label><input type="radio" name="mode" data-path="output.mode" value="obs"><span><b>Through OBS</b><small>Add the stage to OBS as a browser source. OBS streams it, with your own scenes, camera and alerts.</small></span></label>
+      <label><input type="radio" name="mode" data-path="output.mode" value="direct"><span><b>Straight to the platforms</b><small>vmstream renders and sends the stream itself. Nothing else to run.</small><small class="why" id="directWhy" hidden></small></span></label>
+    </div>
+    <div class="obs-hint" data-show="output.mode=obs">
+      <p>In OBS, add a <b>Browser</b> source:</p>
+      <div class="copy"><code id="obsUrl">http://127.0.0.1:8080/?audio=1</code><button class="btn small" data-copy="obsUrl">Copy</button></div>
+      <p class="muted">Width 1920, height 1080. Tick “Control audio via OBS” to hear the VMs.</p>
+    </div>
+  </div>
+  <div class="card" data-show="output.mode=direct">
+    <h3>Where it goes</h3>
+    <div class="dests">
+      <label class="dest"><input type="checkbox" data-path="outputs.destinations.youtube.enabled"><span class="plat yt">YouTube</span><input type="password" placeholder="Stream key" data-key="youtube" autocomplete="off"></label>
+      <label class="dest"><input type="checkbox" data-path="outputs.destinations.twitch.enabled"><span class="plat tw">Twitch</span><input type="password" placeholder="Stream key" data-key="twitch" autocomplete="off"></label>
+      <label class="dest"><input type="checkbox" data-path="outputs.destinations.kick.enabled"><span class="plat kk">Kick</span><input type="password" placeholder="Stream key" data-key="kick" autocomplete="off"></label>
+    </div>
+    <p class="muted">Keys are stored in <code>~/.config/vmstream/keys</code>, readable only by you, and never shown again.</p>
+  </div>
+  <div class="card">
+    <h3>VMs at once, at most</h3>
+    <div class="seg" role="radiogroup" aria-label="How many VMs at most">
+      <label><input type="radio" name="vms" data-path="limits.vms.max" value="1" data-num><span>1</span></label>
+      <label><input type="radio" name="vms" data-path="limits.vms.max" value="2" data-num><span>2</span></label>
+      <label><input type="radio" name="vms" data-path="limits.vms.max" value="3" data-num><span>3</span></label>
+      <label><input type="radio" name="vms" data-path="limits.vms.max" value="4" data-num><span>4</span></label>
+    </div>
+    <p class="muted">The stream starts with one. With more, chat opens the next with <code>!join 2</code>, and one nobody uses for a while closes by itself. Each needs its own memory, 1 to 4 GB.</p>
+  </div>
+  <div class="card">
+    <h3>Background music</h3>
+    <div class="drop" id="musicDrop"><b>Drop songs here</b><span>or <label class="link">choose files<input type="file" id="pickMusic" multiple accept=".mp3,.ogg,.opus,.flac,.wav,.m4a" class="sr"></label></span><div class="bar" id="musicBar" hidden><i></i></div></div>
+    <ul class="apps" id="songs"></ul>
+  </div>
+</section>
+
+<section id="chat">
+  <h2>Chat</h2>
+  <div class="card grid2">
+    <label class="field"><span>YouTube channel</span><input data-path="chat.youtube.channel" placeholder="@yourchannel or UC…"></label>
+    <label class="field"><span>Twitch channel</span><input data-path="chat.twitch.channel" placeholder="yourchannel"></label>
+    <label class="field"><span>Kick channel</span><input data-path="chat.kick.channel" placeholder="yourchannel"></label>
+    <label class="field"><span>Names only you may use</span><input data-path="limits.names.reserved" data-list placeholder="yourname, yourname_alt"></label>
+  </div>
+</section>
+
+<section id="systems">
+  <h2>Systems &amp; games</h2>
+  <p class="lead">What chat can run. Drop an installer or live ISO, or a disk image: vmstream sees what it is and sets it up.</p>
+
+  <div class="card job" id="job" hidden>
+    <div class="job-head">
+      <div class="job-text"><b id="jobTitle">Setting up</b><small id="jobSay"></small></div>
+      <div class="job-acts">
+        <label class="auto" id="jobAutoWrap"><input type="checkbox" id="jobAuto"> Save by itself when it settles</label>
+        <button class="btn go" id="jobSave">Save as base</button>
+        <button class="btn ghost" id="jobStop">Stop</button>
+      </div>
+    </div>
+    <div class="live" id="live"><span class="muted" id="liveNone">The screen shows here once it starts.</span></div>
+    <details class="log"><summary>What it did</summary><pre id="jobLog"></pre></details>
+  </div>
+
+  <div class="drop" id="sysDrop">
+    <b>Drop an ISO or disk image here</b>
+    <span>Windows, Linux, Android, SteamOS, anything that boots · <label class="link">choose a file<input type="file" id="sysPick" accept=".iso,.img,.qcow2,.vmdk,.vdi,.vhd,.vhdx,.raw,.bz2,.xz,.gz" class="sr"></label></span>
+    <div class="bar" id="sysBar" hidden><i></i></div>
+    <div class="get"><span>or download a free one</span><select id="getWhich"></select><button class="btn small" id="getGo">Download</button></div>
+    <ul class="gets" id="gets"></ul>
+  </div>
+
+  <div class="card found" id="found" hidden>
+    <div class="found-head"><div class="pic big" id="foundIcon"></div><div><b id="foundWhat"></b><small id="foundNote"></small></div></div>
+    <div class="grid3">
+      <label class="field"><span>Name</span><input id="fLabel"></label>
+      <label class="field"><span>Chat types</span><span class="prefix"><code>!os</code><input id="fWord"></span></label>
+      <label class="field"><span>Memory</span><select id="fMem"></select></label>
+    </div>
+    <label class="field key" id="fKeyWrap" hidden><span>Product key <small>(yours, from its CD case; kept in your data folder only)</small></span><input id="fKey" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false"></label>
+    <details class="adv"><summary>More</summary>
+      <div class="grid3">
+        <label class="field"><span>What it is</span><select id="fFamily"><option value="windows">Windows</option><option value="linux">Linux</option><option value="android">Android</option><option value="steamos">SteamOS</option><option value="dos">DOS</option><option value="templeos">TempleOS</option><option value="other">Something else</option></select></label>
+        <label class="field"><span>Version</span><input id="fVersion" placeholder="10.0, 6.1, 24.04"></label>
+        <label class="field"><span>Bits</span><select id="fArch"><option value="x86_64">64-bit</option><option value="x86">32-bit</option></select></label>
+        <label class="field"><span>How it's set up</span><select id="fHow"><option value="install">It installs by itself</option><option value="hand">I click through its installer</option><option value="live">It runs live from the ISO</option><option value="disk">It's an installed disk</option></select></label>
+        <label class="field"><span>Folder name</span><input id="fId"></label>
+      </div>
+    </details>
+    <div class="row-end"><button class="btn ghost" id="fDrop">Remove the file</button><button class="btn go" id="fGo">Set it up</button></div>
+  </div>
+
+  <div class="packs" id="packs"></div>
+</section>
+
+<section id="programs">
+  <h2>Programs</h2>
+  <p class="lead">Every VM has an Apps drive. Drop programs, games, songs or pictures: each shows only on the systems it runs on.</p>
+  <div class="drop" id="drop"><b>Drop .exe, .zip, .apk or any file here</b><span>or <label class="link">choose files<input type="file" id="pick" multiple class="sr"></label></span><div class="bar" id="appBar" hidden><i></i></div></div>
+  <ul class="apps" id="apps"></ul>
+  <div class="card find" id="builtInCard" hidden>
+    <label class="field"><span id="builtIn"></span><input id="findApp" type="search" placeholder="Is yours there? vlc, doom, paint…" autocomplete="off" spellcheck="false"></label>
+    <ul class="found-apps" id="foundApps"></ul>
+  </div>
+</section>
+
+<section id="internet">
+  <h2>Internet</h2>
+  <div class="card">
+    <div class="choice" role="radiogroup">
+      <label><input type="radio" name="net" data-path="network.mode" value="off"><span><b>No internet</b><small>The VMs reach nothing but their Apps drive.</small></span></label>
+      <label><input type="radio" name="net" data-path="network.mode" value="allowlist"><span><b>Only these sites</b><small>The sites you list, and nothing else.</small></span></label>
+      <label><input type="radio" name="net" data-path="network.mode" value="filtered"><span><b>Filtered web</b><small>Any site the filter below lets through.</small></span></label>
+    </div>
+  </div>
+  <div class="card" data-show="network.mode!=off">
+    <label class="field"><span>Filter (DNS)</span>
+      <select data-path="network.dns">
+        <option value="cloudflare-family">Cloudflare for Families: no malware, no adult sites</option>
+        <option value="cleanbrowsing-family">CleanBrowsing Family: also no VPNs or mixed content</option>
+        <option value="adguard-family">AdGuard Family: no ads, trackers or adult sites</option>
+        <option value="quad9">Quad9: no malware</option>
+        <option value="cloudflare">Cloudflare: no filter</option>
+      </select></label>
+    <label class="field" data-show="network.mode=allowlist"><span>Allowed sites, one per line</span><textarea data-path="network.allow" data-lines rows="5" placeholder="wikipedia.org&#10;*.lichess.org"></textarea></label>
+    <p class="muted how-web">Windows installed here uses it by itself. In any other system, set its web proxy to <code>10.0.2.100</code> port <code>3128</code> once, with <b>Edit base</b>.</p>
+    <label class="check"><input type="checkbox" data-path="network.blur"><span><b>Blur nudity</b><small>A VM that shows it is blurred on stream, and so are its pictures in chat. Checked on the stage page itself; nothing is sent anywhere.</small></span></label>
+  </div>
+</section>
+
+<section id="rules">
+  <h2>Rules</h2>
+  <div class="card grid2">
+    <label class="field"><span>Commands per person</span><span class="num"><input type="number" min="1" data-path="limits.rate.commands" data-num> every <input type="number" min="1" data-path="limits.rate.windowS" data-num> s</span></label>
+    <label class="field"><span>Close a VM nobody uses after</span><span class="num"><input type="number" min="0" data-path="limits.autoClose.idleMinutes" data-num> min</span></label>
+    <label class="field"><span>Sleep when chat is quiet for</span><span class="num"><input type="number" min="0" data-path="idle.sleepMinutes" data-num> min</span></label>
+    <label class="field"><span>Snapshot every</span><span class="num">1 min, kept 15 min; 10 min, kept 3 h</span></label>
+  </div>
+</section>
+
+<section id="look">
+  <h2>Look</h2>
+  <div class="card">
+    <div class="themes" id="themes"></div>
+    <div class="preview"><iframe id="preview" src="/app.html" title="The stage, as it looks now" loading="lazy" tabindex="-1"></iframe></div>
+    <label class="field"><span>Your own CSS</span><textarea class="code" data-path="theme.css" rows="8" spellcheck="false" placeholder=":root { --accent: #ff7ab6; }&#10;.feed .msg { border-radius: 14px; }"></textarea></label>
+  </div>
+</section>
+
+</main>
+</div>
+<script type="module" src="/v{{v}}/js/setup.js"></script>
+</body>
+</html>
